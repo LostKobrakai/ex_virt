@@ -55,7 +55,16 @@ defmodule ExVirt.XDR.Resolver do
     end
   end
 
-  defp index(description) do
+  @doc """
+  The definitions of a description, keyed by the name each one carries.
+
+  `types` holds every typedef, structure, enumeration and union, and `consts`
+  every constant. A reader that follows the names of a description itself needs
+  this, because a resolved type keeps none of them: three of libvirt's object
+  references resolve to the very same term.
+  """
+  @spec index([tuple()]) :: %{types: %{atom() => tuple()}, consts: %{atom() => term()}}
+  def index(description) do
     Enum.reduce(description, %{consts: %{}, types: %{}}, fn
       {:const, name, value}, index ->
         put_in(index, [:consts, name], value)
