@@ -3,7 +3,7 @@ defmodule ExVirt.MixProject do
 
   def project do
     [
-      app: :exvirt,
+      app: :ex_virt,
       version: "0.1.0",
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
