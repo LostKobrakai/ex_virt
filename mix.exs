@@ -25,6 +25,7 @@ defmodule ExVirt.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
+      {:nimble_parsec, "~> 1.4", runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test]}
     ]
   end
