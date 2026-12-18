@@ -22,8 +22,8 @@ defmodule ExVirt.XDR.Double do
       {:ok, <<float::float-64>>}
     end
 
-    def encode(_, _float) do
-      {:error, :out_of_bounds}
+    def encode(_, _) do
+      {:error, :not_float}
     end
 
     def decode(_, binary) when is_binary(binary) do

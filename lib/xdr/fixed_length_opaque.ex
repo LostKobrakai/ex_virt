@@ -13,6 +13,10 @@ defmodule ExVirt.XDR.FixedLengthOpaque do
       {:error, :length_mismatch}
     end
 
+    def encode(_, _) do
+      {:error, :not_opaque}
+    end
+
     def decode(%XDR.FixedLengthOpaque{} = type, binary) when is_binary(binary) do
       length = type.length
       r_length = XDR.Encoding.Helpers.r_length(type.length)

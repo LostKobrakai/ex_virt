@@ -17,6 +17,10 @@ defmodule ExVirt.XDR.VariableLengthOpaque do
       {:error, :length_exceeded}
     end
 
+    def encode(_, _) do
+      {:error, :not_opaque}
+    end
+
     def decode(%XDR.VariableLengthOpaque{} = type, binary) when is_binary(binary) do
       with {:ok, length, without_header} <- XDR.Encoding.decode(%XDR.UnsignedInteger{}, binary),
            true <- length <= type.max_length,

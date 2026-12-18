@@ -9,8 +9,12 @@ defmodule ExVirt.XDR.FixedLengthArray do
       do_encode(list, 0, type.subtype, [])
     end
 
-    def encode(_, opaque) when is_list(opaque) do
+    def encode(_, list) when is_list(list) do
       {:error, :length_mismatch}
+    end
+
+    def encode(_, _) do
+      {:error, :not_array}
     end
 
     defp do_encode([], _index, _subtype, acc), do: {:ok, Enum.reverse(acc)}
@@ -23,11 +27,11 @@ defmodule ExVirt.XDR.FixedLengthArray do
     end
 
     def decode(%XDR.FixedLengthArray{} = type, binary) when is_binary(binary) do
-      do_decode(binary, 0, type.length, type.subtype, [])
+      with {:error, _rest} <- do_decode(binary, 0, type.length, type.subtype, []) do
+        {:error, binary}
+      end
     end
 
-    # The declared length bounds the walk. Whatever follows the last element
-    # stays in the remainder for the next field to read.
     defp do_decode(binary, index, length, _subtype, acc) when index == length do
       {:ok, Enum.reverse(acc), binary}
     end
@@ -35,7 +39,7 @@ defmodule ExVirt.XDR.FixedLengthArray do
     defp do_decode(binary, index, length, subtype, acc) do
       case XDR.Encoding.decode(subtype, binary) do
         {:ok, value, rest} -> do_decode(rest, index + 1, length, subtype, [value | acc])
-        {:error, reason} -> {:error, {index, reason}}
+        {:error, _rest} = error -> error
       end
     end
   end

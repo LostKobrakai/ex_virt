@@ -13,6 +13,10 @@ defmodule ExVirt.XDR.String do
       end
     end
 
+    def encode(_, _) do
+      {:error, :not_string}
+    end
+
     def decode(%XDR.String{} = type, binary) when is_binary(binary) do
       XDR.Encoding.decode(%XDR.VariableLengthOpaque{max_length: type.max_length}, binary)
     end
