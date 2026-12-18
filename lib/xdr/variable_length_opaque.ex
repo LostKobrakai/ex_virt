@@ -10,7 +10,7 @@ defmodule ExVirt.XDR.VariableLengthOpaque do
       length = byte_size(opaque)
       {:ok, length_header} = XDR.Encoding.encode(%XDR.UnsignedInteger{}, length)
       {:ok, padded} = XDR.Encoding.encode(%XDR.FixedLengthOpaque{length: length}, opaque)
-      {:ok, length_header <> padded}
+      {:ok, [length_header, padded]}
     end
 
     def encode(_, opaque) when is_binary(opaque) do

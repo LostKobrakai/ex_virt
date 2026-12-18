@@ -13,13 +13,11 @@ defmodule ExVirt.XDR.FixedLengthArray do
       {:error, :length_mismatch}
     end
 
-    defp do_encode([], _index, _subtype, acc) do
-      {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
-    end
+    defp do_encode([], _index, _subtype, acc), do: {:ok, Enum.reverse(acc)}
 
     defp do_encode([value | rest], index, subtype, acc) do
       case XDR.Encoding.encode(subtype, value) do
-        {:ok, binary} -> do_encode(rest, index + 1, subtype, [binary | acc])
+        {:ok, iodata} -> do_encode(rest, index + 1, subtype, [iodata | acc])
         {:error, reason} -> {:error, {index, reason}}
       end
     end

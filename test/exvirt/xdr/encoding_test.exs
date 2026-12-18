@@ -632,26 +632,26 @@ defmodule ExVirt.XDR.EncodingTest do
 
   describe "ExVirt.XDR.FixedLengthOpaque" do
     test "encodes a payload padded to a multiple of four" do
-      assert Encoding.encode(%ExVirt.XDR.FixedLengthOpaque{length: 0}, "") == {:ok, <<>>}
+      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 0}, "") == {:ok, <<>>}
 
-      assert Encoding.encode(%ExVirt.XDR.FixedLengthOpaque{length: 1}, "a") ==
+      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 1}, "a") ==
                {:ok, <<"a", 0, 0, 0>>}
 
-      assert Encoding.encode(%ExVirt.XDR.FixedLengthOpaque{length: 3}, "abc") ==
+      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 3}, "abc") ==
                {:ok, <<"abc", 0>>}
 
-      assert Encoding.encode(%ExVirt.XDR.FixedLengthOpaque{length: 4}, "abcd") == {:ok, "abcd"}
+      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 4}, "abcd") == {:ok, "abcd"}
 
-      assert Encoding.encode(%ExVirt.XDR.FixedLengthOpaque{length: 5}, "abcde") ==
+      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 5}, "abcde") ==
                {:ok, <<"abcde", 0, 0, 0>>}
     end
 
     test "rejects a payload the declared length does not match" do
       type = %ExVirt.XDR.FixedLengthOpaque{length: 4}
 
-      assert Encoding.encode(type, "abc") == {:error, :length_mismatch}
-      assert Encoding.encode(type, "abcde") == {:error, :length_mismatch}
-      assert Encoding.encode(type, "") == {:error, :length_mismatch}
+      assert encoded(type, "abc") == {:error, :length_mismatch}
+      assert encoded(type, "abcde") == {:error, :length_mismatch}
+      assert encoded(type, "") == {:error, :length_mismatch}
     end
 
     test "decodes the payload and returns the remaining binary" do
@@ -683,9 +683,10 @@ defmodule ExVirt.XDR.EncodingTest do
                 tail <- binary() do
         type = %ExVirt.XDR.FixedLengthOpaque{length: length}
 
-        assert {:ok, binary} = Encoding.encode(type, opaque)
-        assert rem(byte_size(binary), 4) == 0
-        assert byte_size(binary) < length + 4
+        assert {:ok, iodata} = Encoding.encode(type, opaque)
+        assert rem(IO.iodata_length(iodata), 4) == 0
+        assert IO.iodata_length(iodata) < length + 4
+        binary = IO.iodata_to_binary(iodata)
         assert Encoding.decode(type, binary <> tail) == {:ok, opaque, tail}
       end
     end
@@ -701,18 +702,18 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "encodes the length, the payload and the padding", %{type: type} do
-      assert Encoding.encode(type, "") == {:ok, <<0, 0, 0, 0>>}
-      assert Encoding.encode(type, "a") == {:ok, <<0, 0, 0, 1, "a", 0, 0, 0>>}
-      assert Encoding.encode(type, "abc") == {:ok, <<0, 0, 0, 3, "abc", 0>>}
-      assert Encoding.encode(type, "abcd") == {:ok, <<0, 0, 0, 4, "abcd">>}
-      assert Encoding.encode(type, "abcde") == {:ok, <<0, 0, 0, 5, "abcde", 0, 0, 0>>}
+      assert encoded(type, "") == {:ok, <<0, 0, 0, 0>>}
+      assert encoded(type, "a") == {:ok, <<0, 0, 0, 1, "a", 0, 0, 0>>}
+      assert encoded(type, "abc") == {:ok, <<0, 0, 0, 3, "abc", 0>>}
+      assert encoded(type, "abcd") == {:ok, <<0, 0, 0, 4, "abcd">>}
+      assert encoded(type, "abcde") == {:ok, <<0, 0, 0, 5, "abcde", 0, 0, 0>>}
     end
 
     test "rejects a payload longer than the declared maximum" do
       type = %ExVirt.XDR.VariableLengthOpaque{max_length: 2}
 
-      assert Encoding.encode(type, "abc") == {:error, :length_exceeded}
-      assert Encoding.encode(type, "ab") == {:ok, <<0, 0, 0, 2, "ab", 0, 0>>}
+      assert encoded(type, "abc") == {:error, :length_exceeded}
+      assert encoded(type, "ab") == {:ok, <<0, 0, 0, 2, "ab", 0, 0>>}
     end
 
     test "decodes the payload and returns the remaining binary", %{type: type} do
@@ -736,9 +737,10 @@ defmodule ExVirt.XDR.EncodingTest do
 
     property "round-trips any payload", %{type: type} do
       check all opaque <- binary(), tail <- binary() do
-        assert {:ok, binary} = Encoding.encode(type, opaque)
-        assert rem(byte_size(binary), 4) == 0
-        assert byte_size(binary) < byte_size(opaque) + 8
+        assert {:ok, iodata} = Encoding.encode(type, opaque)
+        assert rem(IO.iodata_length(iodata), 4) == 0
+        assert IO.iodata_length(iodata) < byte_size(opaque) + 8
+        binary = IO.iodata_to_binary(iodata)
         assert Encoding.decode(type, binary <> tail) == {:ok, opaque, tail}
       end
     end
@@ -752,25 +754,25 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "encodes every element in order", %{type: type} do
-      assert Encoding.encode(type, [1, -1, 2]) ==
+      assert encoded(type, [1, -1, 2]) ==
                {:ok, <<0, 0, 0, 1, 255, 255, 255, 255, 0, 0, 0, 2>>}
     end
 
     test "encodes an empty array as no bytes" do
       type = %ExVirt.XDR.FixedLengthArray{length: 0, subtype: %ExVirt.XDR.Integer{}}
 
-      assert Encoding.encode(type, []) == {:ok, <<>>}
+      assert encoded(type, []) == {:ok, <<>>}
     end
 
     test "rejects a list the declared length does not match", %{type: type} do
-      assert Encoding.encode(type, [1, 2]) == {:error, :length_mismatch}
-      assert Encoding.encode(type, [1, 2, 3, 4]) == {:error, :length_mismatch}
-      assert Encoding.encode(type, []) == {:error, :length_mismatch}
+      assert encoded(type, [1, 2]) == {:error, :length_mismatch}
+      assert encoded(type, [1, 2, 3, 4]) == {:error, :length_mismatch}
+      assert encoded(type, []) == {:error, :length_mismatch}
     end
 
     test "reports the index of an element it cannot encode", %{type: type} do
-      assert Encoding.encode(type, [1, 2_147_483_648, 3]) == {:error, {1, :out_of_bounds}}
-      assert Encoding.encode(type, ["one", 2, 3]) == {:error, {0, :out_of_bounds}}
+      assert encoded(type, [1, 2_147_483_648, 3]) == {:error, {1, :out_of_bounds}}
+      assert encoded(type, ["one", 2, 3]) == {:error, {0, :out_of_bounds}}
     end
 
     test "decodes the declared number of elements and returns the rest", %{type: type} do
@@ -803,14 +805,15 @@ defmodule ExVirt.XDR.EncodingTest do
       type = %ExVirt.XDR.FixedLengthArray{length: 2, subtype: %ExVirt.XDR.String{}}
       binary = <<0, 0, 0, 3, "abc", 0, 0, 0, 0, 4, "abcd">>
 
-      assert Encoding.encode(type, ["abc", "abcd"]) == {:ok, binary}
+      assert encoded(type, ["abc", "abcd"]) == {:ok, binary}
       assert Encoding.decode(type, binary) == {:ok, ["abc", "abcd"], <<>>}
     end
 
     property "round-trips any list of the declared length", %{type: type} do
       check all list <- list_of(integer(@int32), length: 3), tail <- binary() do
-        assert {:ok, binary} = Encoding.encode(type, list)
-        assert byte_size(binary) == 12
+        assert {:ok, iodata} = Encoding.encode(type, list)
+        assert IO.iodata_length(iodata) == 12
+        binary = IO.iodata_to_binary(iodata)
         assert Encoding.decode(type, binary <> tail) == {:ok, list, tail}
       end
     end
@@ -821,8 +824,9 @@ defmodule ExVirt.XDR.EncodingTest do
                 tail <- binary() do
         type = %ExVirt.XDR.FixedLengthArray{length: length, subtype: %ExVirt.XDR.Integer{}}
 
-        assert {:ok, binary} = Encoding.encode(type, list)
-        assert byte_size(binary) == length * 4
+        assert {:ok, iodata} = Encoding.encode(type, list)
+        assert IO.iodata_length(iodata) == length * 4
+        binary = IO.iodata_to_binary(iodata)
         assert Encoding.decode(type, binary <> tail) == {:ok, list, tail}
       end
     end
@@ -834,24 +838,24 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "encodes an ascii string behind its length", %{type: type} do
-      assert Encoding.encode(type, "") == {:ok, <<0, 0, 0, 0>>}
-      assert Encoding.encode(type, "abcd") == {:ok, <<0, 0, 0, 4, "abcd">>}
-      assert Encoding.encode(type, "abc") == {:ok, <<0, 0, 0, 3, "abc", 0>>}
+      assert encoded(type, "") == {:ok, <<0, 0, 0, 0>>}
+      assert encoded(type, "abcd") == {:ok, <<0, 0, 0, 4, "abcd">>}
+      assert encoded(type, "abc") == {:ok, <<0, 0, 0, 3, "abc", 0>>}
     end
 
     test "accepts the ascii control characters", %{type: type} do
-      assert Encoding.encode(type, <<0, 1, 31, 127>>) == {:ok, <<0, 0, 0, 4, 0, 1, 31, 127>>}
+      assert encoded(type, <<0, 1, 31, 127>>) == {:ok, <<0, 0, 0, 4, 0, 1, 31, 127>>}
     end
 
     test "rejects a byte above the ascii range", %{type: type} do
-      assert Encoding.encode(type, <<128>>) == {:error, :not_ascii}
-      assert Encoding.encode(type, <<255>>) == {:error, :not_ascii}
-      assert Encoding.encode(type, "ok then " <> <<200>>) == {:error, :not_ascii}
+      assert encoded(type, <<128>>) == {:error, :not_ascii}
+      assert encoded(type, <<255>>) == {:error, :not_ascii}
+      assert encoded(type, "ok then " <> <<200>>) == {:error, :not_ascii}
     end
 
     test "rejects text outside the ascii range", %{type: type} do
-      assert Encoding.encode(type, "Grüße") == {:error, :not_ascii}
-      assert Encoding.encode(type, "vm 🚀") == {:error, :not_ascii}
+      assert encoded(type, "Grüße") == {:error, :not_ascii}
+      assert encoded(type, "vm 🚀") == {:error, :not_ascii}
     end
 
     test "decodes a string and returns the remaining binary", %{type: type} do
@@ -862,8 +866,9 @@ defmodule ExVirt.XDR.EncodingTest do
 
     property "round-trips any ascii string", %{type: type} do
       check all string <- string(0..127) do
-        assert {:ok, binary} = Encoding.encode(type, string)
-        assert rem(byte_size(binary), 4) == 0
+        assert {:ok, iodata} = Encoding.encode(type, string)
+        assert rem(IO.iodata_length(iodata), 4) == 0
+        binary = IO.iodata_to_binary(iodata)
         assert Encoding.decode(type, binary) == {:ok, string, <<>>}
       end
     end
@@ -872,8 +877,16 @@ defmodule ExVirt.XDR.EncodingTest do
       check all prefix <- string(0..127),
                 byte <- integer(128..255),
                 suffix <- string(0..127) do
-        assert Encoding.encode(type, prefix <> <<byte>> <> suffix) == {:error, :not_ascii}
+        assert encoded(type, prefix <> <<byte>> <> suffix) == {:error, :not_ascii}
       end
+    end
+  end
+
+  # The container types return iodata, so flatten before comparing against the
+  # bytes that reach the wire.
+  defp encoded(type, value) do
+    with {:ok, iodata} <- Encoding.encode(type, value) do
+      {:ok, IO.iodata_to_binary(iodata)}
     end
   end
 

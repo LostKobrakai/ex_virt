@@ -6,8 +6,7 @@ defmodule ExVirt.XDR.FixedLengthOpaque do
 
     def encode(%XDR.FixedLengthOpaque{} = type, opaque)
         when is_binary(opaque) and byte_size(opaque) == type.length do
-      r_length = XDR.Encoding.Helpers.r_length(type.length)
-      {:ok, <<opaque::binary, 0::integer-size(r_length)-unit(8)>>}
+      {:ok, [opaque, XDR.Encoding.Helpers.padding(type.length)]}
     end
 
     def encode(_, opaque) when is_binary(opaque) do
