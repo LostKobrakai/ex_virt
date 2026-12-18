@@ -1,8 +1,8 @@
-defmodule ExvirtTest do
+defmodule ExVirtirtTest do
   use ExUnit.Case
-  doctest Exvirt
+  doctest ExVirt
 
   test "greets the world" do
-    assert Exvirt.hello() == :world
+    assert ExVirt.hello() == :world
   end
 end

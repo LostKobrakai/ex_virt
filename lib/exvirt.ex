@@ -1,6 +1,6 @@
-defmodule Exvirt do
+defmodule ExVirt do
   @moduledoc """
-  Documentation for `Exvirt`.
+  Documentation for `ExVirt`.
   """
 
   @doc """
@@ -8,7 +8,7 @@ defmodule Exvirt do
 
   ## Examples
 
-      iex> Exvirt.hello()
+      iex> ExVirt.hello()
       :world
 
   """
