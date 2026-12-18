@@ -1,7 +1,7 @@
-defmodule ExVirt.ProcedureAnnotationsTest do
+defmodule ExVirt.RPC.ProcedureAnnotationsTest do
   use ExUnit.Case, async: true
 
-  alias ExVirt.ProcedureAnnotations
+  alias ExVirt.RPC.ProcedureAnnotations
 
   @source """
   enum remote_procedure {

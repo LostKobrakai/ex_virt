@@ -1,4 +1,4 @@
-defmodule ExVirt.ProcedureAnnotations do
+defmodule ExVirt.RPC.ProcedureAnnotations do
   @moduledoc """
   Reads the annotations libvirt writes above each entry of
   `enum remote_procedure`.
