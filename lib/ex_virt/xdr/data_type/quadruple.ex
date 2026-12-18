@@ -1,18 +1,18 @@
-defmodule ExVirt.XDR.Quadruple do
+defmodule ExVirt.XDR.DataType.Quadruple do
   @moduledoc """
   IEEE 754 quadruple precision, as defined in RFC 4506 section 4.8.
 
   Elixir floats are double precision, so there is no term for a quadruple.
-  `ExVirt.XDR.Quadruple.Value` holds the sign, exponent and mantissa fields as
+  `ExVirt.XDR.DataType.Quadruple.Value` holds the sign, exponent and mantissa fields as
   read from the wire, and is the only value this type encodes. Use
-  `ExVirt.XDR.Quadruple.Value.from_float/1` and
-  `ExVirt.XDR.Quadruple.Value.to_float/1` to convert.
+  `ExVirt.XDR.DataType.Quadruple.Value.from_float/1` and
+  `ExVirt.XDR.DataType.Quadruple.Value.to_float/1` to convert.
   """
 
   defstruct []
 
   defimpl ExVirt.XDR.Encoding do
-    alias ExVirt.XDR.Quadruple.Value
+    alias ExVirt.XDR.DataType.Quadruple.Value
 
     @mantissa_max Bitwise.bsl(1, 112) - 1
 

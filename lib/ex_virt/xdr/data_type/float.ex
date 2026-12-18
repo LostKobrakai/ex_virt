@@ -1,4 +1,4 @@
-defmodule ExVirt.XDR.Float do
+defmodule ExVirt.XDR.DataType.Float do
   @moduledoc """
   IEEE 754 single precision, as defined in RFC 4506 section 4.6.
 
@@ -23,7 +23,7 @@ defmodule ExVirt.XDR.Float do
     # them back as :nan.
     def encode(_, :nan), do: {:ok, <<0::1, 255::8, 1::1, 0::22>>}
 
-    def encode(%XDR.Float{strict: true}, float) when is_float(float) do
+    def encode(%XDR.DataType.Float{strict: true}, float) when is_float(float) do
       case <<float::float-32>> do
         <<rounded::float-32>> = binary when rounded === float -> {:ok, binary}
         _ -> {:error, :not_representable}

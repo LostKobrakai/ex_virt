@@ -1,4 +1,4 @@
-defmodule ExVirt.XDR.Optional do
+defmodule ExVirt.XDR.DataType.Optional do
   @moduledoc """
   Optional data, as defined in RFC 4506 section 4.19.
 
@@ -12,24 +12,24 @@ defmodule ExVirt.XDR.Optional do
   defimpl ExVirt.XDR.Encoding do
     alias ExVirt.XDR
 
-    def encode(%XDR.Optional{} = type, nil) do
+    def encode(%XDR.DataType.Optional{} = type, nil) do
       XDR.Encoding.encode(union(type), {false, nil})
     end
 
-    def encode(%XDR.Optional{} = type, value) do
+    def encode(%XDR.DataType.Optional{} = type, value) do
       XDR.Encoding.encode(union(type), {true, value})
     end
 
-    def decode(%XDR.Optional{} = type, binary) when is_binary(binary) do
+    def decode(%XDR.DataType.Optional{} = type, binary) when is_binary(binary) do
       with {:ok, {_present, value}, rest} <- XDR.Encoding.decode(union(type), binary) do
         {:ok, value, rest}
       end
     end
 
-    defp union(%XDR.Optional{} = type) do
-      %XDR.Union{
-        discriminant: %XDR.Boolean{},
-        declaration: %{true => type.subtype, false => %XDR.Void{}}
+    defp union(%XDR.DataType.Optional{} = type) do
+      %XDR.DataType.Union{
+        discriminant: %XDR.DataType.Boolean{},
+        declaration: %{true => type.subtype, false => %XDR.DataType.Void{}}
       }
     end
   end

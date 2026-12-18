@@ -1,10 +1,10 @@
-defmodule ExVirt.XDR.FixedLengthArray do
+defmodule ExVirt.XDR.DataType.FixedLengthArray do
   defstruct [:length, :subtype]
 
   defimpl ExVirt.XDR.Encoding do
     alias ExVirt.XDR
 
-    def encode(%XDR.FixedLengthArray{} = type, list)
+    def encode(%XDR.DataType.FixedLengthArray{} = type, list)
         when is_list(list) and length(list) == type.length do
       do_encode(list, 0, type.subtype, [])
     end
@@ -26,7 +26,7 @@ defmodule ExVirt.XDR.FixedLengthArray do
       end
     end
 
-    def decode(%XDR.FixedLengthArray{} = type, binary) when is_binary(binary) do
+    def decode(%XDR.DataType.FixedLengthArray{} = type, binary) when is_binary(binary) do
       with {:error, _rest} <- do_decode(binary, 0, type.length, type.subtype, []) do
         {:error, binary}
       end

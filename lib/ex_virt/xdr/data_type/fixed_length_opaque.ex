@@ -1,10 +1,10 @@
-defmodule ExVirt.XDR.FixedLengthOpaque do
+defmodule ExVirt.XDR.DataType.FixedLengthOpaque do
   defstruct [:length]
 
   defimpl ExVirt.XDR.Encoding do
     alias ExVirt.XDR
 
-    def encode(%XDR.FixedLengthOpaque{} = type, opaque)
+    def encode(%XDR.DataType.FixedLengthOpaque{} = type, opaque)
         when is_binary(opaque) and byte_size(opaque) == type.length do
       {:ok, [opaque, XDR.Encoding.Helpers.padding(type.length)]}
     end
@@ -17,7 +17,7 @@ defmodule ExVirt.XDR.FixedLengthOpaque do
       {:error, :not_opaque}
     end
 
-    def decode(%XDR.FixedLengthOpaque{} = type, binary) when is_binary(binary) do
+    def decode(%XDR.DataType.FixedLengthOpaque{} = type, binary) when is_binary(binary) do
       length = type.length
       r_length = XDR.Encoding.Helpers.r_length(type.length)
 

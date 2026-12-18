@@ -1,13 +1,13 @@
-defmodule ExVirt.XDR.UnsignedInteger do
+defmodule ExVirt.XDR.DataType.UnsignedInteger do
   defstruct []
 
   def max_integer, do: 4_294_967_295
 end
 
-defimpl ExVirt.XDR.Encoding, for: ExVirt.XDR.UnsignedInteger do
+defimpl ExVirt.XDR.Encoding, for: ExVirt.XDR.DataType.UnsignedInteger do
   alias ExVirt.XDR
 
-  @max XDR.UnsignedInteger.max_integer()
+  @max XDR.DataType.UnsignedInteger.max_integer()
 
   def encode(_, int) when is_integer(int) and int in 0..@max do
     {:ok, <<int::integer-32>>}

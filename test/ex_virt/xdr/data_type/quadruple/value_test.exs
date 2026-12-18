@@ -1,10 +1,10 @@
-defmodule ExVirt.XDR.Quadruple.ValueTest do
+defmodule ExVirt.XDR.DataType.Quadruple.ValueTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
   import Bitwise
 
-  alias ExVirt.XDR.Quadruple.Value
+  alias ExVirt.XDR.DataType.Quadruple.Value
 
   @mantissa_max (1 <<< 112) - 1
   @exponent_max 32_767

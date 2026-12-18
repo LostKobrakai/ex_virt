@@ -1,10 +1,10 @@
-defmodule ExVirt.XDR.Boolean do
+defmodule ExVirt.XDR.DataType.Boolean do
   defstruct []
 
   defimpl ExVirt.XDR.Encoding do
     alias ExVirt.XDR
 
-    @enum %XDR.Enumeration{declaration: %{false => 0, true => 1}}
+    @enum %XDR.DataType.Enumeration{declaration: %{false => 0, true => 1}}
 
     def encode(_, boolean) when is_boolean(boolean) do
       XDR.Encoding.encode(@enum, boolean)

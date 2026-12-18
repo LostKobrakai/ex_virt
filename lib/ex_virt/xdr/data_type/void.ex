@@ -1,4 +1,4 @@
-defmodule ExVirt.XDR.Void do
+defmodule ExVirt.XDR.DataType.Void do
   @moduledoc """
   The void type, as defined in RFC 4506 section 4.16.
 

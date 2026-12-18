@@ -1,4 +1,4 @@
-defmodule ExVirt.XDR.HyperInteger do
+defmodule ExVirt.XDR.DataType.HyperInteger do
   defstruct []
 
   defimpl ExVirt.XDR.Encoding do

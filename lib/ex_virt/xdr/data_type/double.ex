@@ -1,4 +1,4 @@
-defmodule ExVirt.XDR.Double do
+defmodule ExVirt.XDR.DataType.Double do
   @moduledoc """
   IEEE 754 double precision, as defined in RFC 4506 section 4.7.
 

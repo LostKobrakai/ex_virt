@@ -1,4 +1,4 @@
-defmodule ExVirt.XDR.Union do
+defmodule ExVirt.XDR.DataType.Union do
   @moduledoc """
   A discriminated union, as defined in RFC 4506 section 4.15.
 
@@ -15,7 +15,7 @@ defmodule ExVirt.XDR.Union do
   defimpl ExVirt.XDR.Encoding do
     alias ExVirt.XDR
 
-    def encode(%XDR.Union{} = type, {identifier, value}) do
+    def encode(%XDR.DataType.Union{} = type, {identifier, value}) do
       with {:ok, discriminant} <- XDR.Encoding.encode(type.discriminant, identifier),
            {:ok, subtype} <- arm(type, identifier),
            {:ok, arm} <- XDR.Encoding.encode(subtype, value) do
@@ -30,7 +30,7 @@ defmodule ExVirt.XDR.Union do
       {:error, :not_union}
     end
 
-    def decode(%XDR.Union{} = type, binary) when is_binary(binary) do
+    def decode(%XDR.DataType.Union{} = type, binary) when is_binary(binary) do
       with {:ok, identifier, rest} <- XDR.Encoding.decode(type.discriminant, binary),
            {:ok, subtype} <- arm(type, identifier),
            {:ok, value, rest} <- XDR.Encoding.decode(subtype, rest) do
@@ -40,7 +40,7 @@ defmodule ExVirt.XDR.Union do
       end
     end
 
-    defp arm(%XDR.Union{} = type, identifier) do
+    defp arm(%XDR.DataType.Union{} = type, identifier) do
       with :error <- Map.fetch(type.declaration, identifier) do
         if type.default, do: {:ok, type.default}, else: :error
       end

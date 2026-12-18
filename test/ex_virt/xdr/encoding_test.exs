@@ -4,8 +4,9 @@ defmodule ExVirt.XDR.EncodingTest do
 
   import Bitwise
 
+  alias ExVirt.XDR.DataType
+  alias ExVirt.XDR.DataType.Quadruple.Value
   alias ExVirt.XDR.Encoding
-  alias ExVirt.XDR.Quadruple.Value
 
   @mantissa_max (1 <<< 112) - 1
 
@@ -42,9 +43,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Integer" do
+  describe "ExVirt.XDR.DataType.Integer" do
     setup do
-      %{type: %ExVirt.XDR.Integer{}}
+      %{type: %DataType.Integer{}}
     end
 
     test "encodes a positive integer as four big-endian bytes", %{type: type} do
@@ -95,9 +96,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.UnsignedInteger" do
+  describe "ExVirt.XDR.DataType.UnsignedInteger" do
     setup do
-      %{type: %ExVirt.XDR.UnsignedInteger{}}
+      %{type: %DataType.UnsignedInteger{}}
     end
 
     test "encodes an integer as four big-endian bytes", %{type: type} do
@@ -143,9 +144,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.HyperInteger" do
+  describe "ExVirt.XDR.DataType.HyperInteger" do
     setup do
-      %{type: %ExVirt.XDR.HyperInteger{}}
+      %{type: %DataType.HyperInteger{}}
     end
 
     test "encodes a positive integer as eight big-endian bytes", %{type: type} do
@@ -199,9 +200,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.UnsignedHyperInteger" do
+  describe "ExVirt.XDR.DataType.UnsignedHyperInteger" do
     setup do
-      %{type: %ExVirt.XDR.UnsignedHyperInteger{}}
+      %{type: %DataType.UnsignedHyperInteger{}}
     end
 
     test "encodes an integer as eight big-endian bytes", %{type: type} do
@@ -252,13 +253,13 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Float" do
+  describe "ExVirt.XDR.DataType.Float" do
     setup do
-      %{type: %ExVirt.XDR.Float{}, strict: %ExVirt.XDR.Float{strict: true}}
+      %{type: %DataType.Float{}, strict: %DataType.Float{strict: true}}
     end
 
     test "defaults to non-strict" do
-      assert %ExVirt.XDR.Float{}.strict == false
+      assert %DataType.Float{}.strict == false
     end
 
     test "encodes a float as four big-endian bytes", %{type: type} do
@@ -387,9 +388,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Double" do
+  describe "ExVirt.XDR.DataType.Double" do
     setup do
-      %{type: %ExVirt.XDR.Double{}}
+      %{type: %DataType.Double{}}
     end
 
     test "encodes a float as eight big-endian bytes", %{type: type} do
@@ -467,9 +468,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Quadruple" do
+  describe "ExVirt.XDR.DataType.Quadruple" do
     setup do
-      %{type: %ExVirt.XDR.Quadruple{}}
+      %{type: %DataType.Quadruple{}}
     end
 
     test "encodes a value as sixteen big-endian bytes", %{type: type} do
@@ -484,7 +485,7 @@ defmodule ExVirt.XDR.EncodingTest do
       assert Encoding.encode(type, 1.0) == {:error, :out_of_bounds}
       assert Encoding.encode(type, :infinity) == {:error, :out_of_bounds}
       assert Encoding.encode(type, nil) == {:error, :out_of_bounds}
-      assert Encoding.encode(type, %ExVirt.XDR.Double{}) == {:error, :out_of_bounds}
+      assert Encoding.encode(type, %DataType.Double{}) == {:error, :out_of_bounds}
     end
 
     test "rejects a value whose fields are out of range", %{type: type} do
@@ -544,10 +545,10 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Enumeration" do
+  describe "ExVirt.XDR.DataType.Enumeration" do
     setup do
       %{
-        type: %ExVirt.XDR.Enumeration{
+        type: %DataType.Enumeration{
           declaration: %{red: 0, green: 1, blue: -1, far: 2_147_483_647}
         }
       }
@@ -561,7 +562,7 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "accepts any term as an identifier" do
-      type = %ExVirt.XDR.Enumeration{declaration: %{"a" => 0, 7 => 1, {:pair, 1} => 2}}
+      type = %DataType.Enumeration{declaration: %{"a" => 0, 7 => 1, {:pair, 1} => 2}}
 
       assert Encoding.encode(type, "a") == {:ok, <<0, 0, 0, 0>>}
       assert Encoding.encode(type, 7) == {:ok, <<0, 0, 0, 1>>}
@@ -575,7 +576,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "rejects a declaration whose constant does not fit a signed integer" do
-      type = %ExVirt.XDR.Enumeration{declaration: %{too_big: 2_147_483_648, not_int: :zero}}
+      type = %DataType.Enumeration{
+        declaration: %{too_big: 2_147_483_648, not_int: :zero}
+      }
 
       assert Encoding.encode(type, :too_big) == {:error, :invalid_declaration}
       assert Encoding.encode(type, :not_int) == {:error, :invalid_declaration}
@@ -606,7 +609,7 @@ defmodule ExVirt.XDR.EncodingTest do
       check all declaration <- declaration(),
                 identifier <- member_of(Map.keys(declaration)),
                 tail <- binary() do
-        type = %ExVirt.XDR.Enumeration{declaration: declaration}
+        type = %DataType.Enumeration{declaration: declaration}
 
         assert {:ok, binary} = Encoding.encode(type, identifier)
         assert byte_size(binary) == 4
@@ -615,9 +618,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Boolean" do
+  describe "ExVirt.XDR.DataType.Boolean" do
     setup do
-      %{type: %ExVirt.XDR.Boolean{}}
+      %{type: %DataType.Boolean{}}
     end
 
     test "encodes false as 0 and true as 1", %{type: type} do
@@ -658,24 +661,19 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.FixedLengthOpaque" do
+  describe "ExVirt.XDR.DataType.FixedLengthOpaque" do
     test "encodes a payload padded to a multiple of four" do
-      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 0}, "") == {:ok, <<>>}
+      assert encoded(%DataType.FixedLengthOpaque{length: 0}, "") == {:ok, <<>>}
+      assert encoded(%DataType.FixedLengthOpaque{length: 1}, "a") == {:ok, <<"a", 0, 0, 0>>}
+      assert encoded(%DataType.FixedLengthOpaque{length: 3}, "abc") == {:ok, <<"abc", 0>>}
+      assert encoded(%DataType.FixedLengthOpaque{length: 4}, "abcd") == {:ok, "abcd"}
 
-      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 1}, "a") ==
-               {:ok, <<"a", 0, 0, 0>>}
-
-      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 3}, "abc") ==
-               {:ok, <<"abc", 0>>}
-
-      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 4}, "abcd") == {:ok, "abcd"}
-
-      assert encoded(%ExVirt.XDR.FixedLengthOpaque{length: 5}, "abcde") ==
+      assert encoded(%DataType.FixedLengthOpaque{length: 5}, "abcde") ==
                {:ok, <<"abcde", 0, 0, 0>>}
     end
 
     test "rejects a payload the declared length does not match" do
-      type = %ExVirt.XDR.FixedLengthOpaque{length: 4}
+      type = %DataType.FixedLengthOpaque{length: 4}
 
       assert encoded(type, "abc") == {:error, :length_mismatch}
       assert encoded(type, "abcde") == {:error, :length_mismatch}
@@ -683,23 +681,23 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "decodes the payload and returns the remaining binary" do
-      type = %ExVirt.XDR.FixedLengthOpaque{length: 3}
+      type = %DataType.FixedLengthOpaque{length: 3}
 
       assert Encoding.decode(type, <<"abc", 0>>) == {:ok, "abc", <<>>}
       assert Encoding.decode(type, <<"abc", 0, "tail">>) == {:ok, "abc", "tail"}
 
-      assert Encoding.decode(%ExVirt.XDR.FixedLengthOpaque{length: 4}, "abcd") ==
+      assert Encoding.decode(%DataType.FixedLengthOpaque{length: 4}, "abcd") ==
                {:ok, "abcd", <<>>}
     end
 
     test "rejects padding that is not zero" do
-      type = %ExVirt.XDR.FixedLengthOpaque{length: 3}
+      type = %DataType.FixedLengthOpaque{length: 3}
 
       assert Encoding.decode(type, <<"abc", 9>>) == {:error, <<"abc", 9>>}
     end
 
     test "rejects a binary that stops short of the length" do
-      type = %ExVirt.XDR.FixedLengthOpaque{length: 4}
+      type = %DataType.FixedLengthOpaque{length: 4}
 
       assert Encoding.decode(type, "abc") == {:error, "abc"}
       assert Encoding.decode(type, <<>>) == {:error, <<>>}
@@ -709,7 +707,7 @@ defmodule ExVirt.XDR.EncodingTest do
       check all length <- integer(0..32),
                 opaque <- binary(length: length),
                 tail <- binary() do
-        type = %ExVirt.XDR.FixedLengthOpaque{length: length}
+        type = %DataType.FixedLengthOpaque{length: length}
 
         assert {:ok, iodata} = Encoding.encode(type, opaque)
         assert rem(IO.iodata_length(iodata), 4) == 0
@@ -720,9 +718,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.VariableLengthOpaque" do
+  describe "ExVirt.XDR.DataType.VariableLengthOpaque" do
     setup do
-      %{type: %ExVirt.XDR.VariableLengthOpaque{}}
+      %{type: %DataType.VariableLengthOpaque{}}
     end
 
     test "holds any length an unsigned integer can carry", %{type: type} do
@@ -738,7 +736,7 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "rejects a payload longer than the declared maximum" do
-      type = %ExVirt.XDR.VariableLengthOpaque{max_length: 2}
+      type = %DataType.VariableLengthOpaque{max_length: 2}
 
       assert encoded(type, "abc") == {:error, :length_exceeded}
       assert encoded(type, "ab") == {:ok, <<0, 0, 0, 2, "ab", 0, 0>>}
@@ -752,7 +750,7 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "rejects a length beyond the declared maximum" do
-      type = %ExVirt.XDR.VariableLengthOpaque{max_length: 2}
+      type = %DataType.VariableLengthOpaque{max_length: 2}
       binary = <<0, 0, 0, 3, "abc", 0>>
 
       assert Encoding.decode(type, binary) == {:error, binary}
@@ -774,10 +772,13 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.FixedLengthArray" do
+  describe "ExVirt.XDR.DataType.FixedLengthArray" do
     setup do
       %{
-        type: %ExVirt.XDR.FixedLengthArray{length: 3, subtype: %ExVirt.XDR.Integer{}}
+        type: %DataType.FixedLengthArray{
+          length: 3,
+          subtype: %DataType.Integer{}
+        }
       }
     end
 
@@ -787,7 +788,10 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "encodes an empty array as no bytes" do
-      type = %ExVirt.XDR.FixedLengthArray{length: 0, subtype: %ExVirt.XDR.Integer{}}
+      type = %DataType.FixedLengthArray{
+        length: 0,
+        subtype: %DataType.Integer{}
+      }
 
       assert encoded(type, []) == {:ok, <<>>}
     end
@@ -818,7 +822,10 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "decodes an empty array without reading anything" do
-      type = %ExVirt.XDR.FixedLengthArray{length: 0, subtype: %ExVirt.XDR.Integer{}}
+      type = %DataType.FixedLengthArray{
+        length: 0,
+        subtype: %DataType.Integer{}
+      }
 
       assert Encoding.decode(type, <<>>) == {:ok, [], <<>>}
       assert Encoding.decode(type, "tail") == {:ok, [], "tail"}
@@ -832,7 +839,11 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "threads the remainder through a subtype of varying width" do
-      type = %ExVirt.XDR.FixedLengthArray{length: 2, subtype: %ExVirt.XDR.String{}}
+      type = %DataType.FixedLengthArray{
+        length: 2,
+        subtype: %DataType.String{}
+      }
+
       binary = <<0, 0, 0, 3, "abc", 0, 0, 0, 0, 4, "abcd">>
 
       assert encoded(type, ["abc", "abcd"]) == {:ok, binary}
@@ -852,7 +863,10 @@ defmodule ExVirt.XDR.EncodingTest do
       check all length <- integer(0..16),
                 list <- list_of(integer(@int32), length: length),
                 tail <- binary() do
-        type = %ExVirt.XDR.FixedLengthArray{length: length, subtype: %ExVirt.XDR.Integer{}}
+        type = %DataType.FixedLengthArray{
+          length: length,
+          subtype: %DataType.Integer{}
+        }
 
         assert {:ok, iodata} = Encoding.encode(type, list)
         assert IO.iodata_length(iodata) == length * 4
@@ -862,9 +876,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.VariableLengthArray" do
+  describe "ExVirt.XDR.DataType.VariableLengthArray" do
     setup do
-      %{type: %ExVirt.XDR.VariableLengthArray{subtype: %ExVirt.XDR.Integer{}}}
+      %{type: %DataType.VariableLengthArray{subtype: %DataType.Integer{}}}
     end
 
     test "holds any length an unsigned integer can carry", %{type: type} do
@@ -880,7 +894,10 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "rejects a list longer than the declared maximum" do
-      type = %ExVirt.XDR.VariableLengthArray{subtype: %ExVirt.XDR.Integer{}, max_length: 2}
+      type = %DataType.VariableLengthArray{
+        subtype: %DataType.Integer{},
+        max_length: 2
+      }
 
       assert encoded(type, [1, 2, 3]) == {:error, :length_exceeded}
       assert encoded(type, [1, 2]) == {:ok, <<0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2>>}
@@ -905,7 +922,11 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "rejects a count beyond the declared maximum" do
-      type = %ExVirt.XDR.VariableLengthArray{subtype: %ExVirt.XDR.Integer{}, max_length: 1}
+      type = %DataType.VariableLengthArray{
+        subtype: %DataType.Integer{},
+        max_length: 1
+      }
+
       binary = <<0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2>>
 
       assert Encoding.decode(type, binary) == {:error, binary}
@@ -924,7 +945,7 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "threads the remainder through a subtype of varying width" do
-      type = %ExVirt.XDR.VariableLengthArray{subtype: %ExVirt.XDR.String{}}
+      type = %DataType.VariableLengthArray{subtype: %DataType.String{}}
       binary = <<0, 0, 0, 2, 0, 0, 0, 3, "abc", 0, 0, 0, 0, 4, "abcd">>
 
       assert encoded(type, ["abc", "abcd"]) == {:ok, binary}
@@ -941,13 +962,13 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Structure" do
+  describe "ExVirt.XDR.DataType.Structure" do
     setup do
       %{
-        type: %ExVirt.XDR.Structure{
+        type: %DataType.Structure{
           declaration: [
-            count: %ExVirt.XDR.UnsignedInteger{},
-            offset: %ExVirt.XDR.Integer{}
+            count: %DataType.UnsignedInteger{},
+            offset: %DataType.Integer{}
           ]
         }
       }
@@ -963,7 +984,7 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "encodes a declaration without components as no bytes" do
-      assert encoded(%ExVirt.XDR.Structure{declaration: []}, %{}) == {:ok, <<>>}
+      assert encoded(%DataType.Structure{declaration: []}, %{}) == {:ok, <<>>}
     end
 
     test "leaves out a name the declaration does not list", %{type: type} do
@@ -991,7 +1012,7 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "decodes a declaration without components without reading anything" do
-      type = %ExVirt.XDR.Structure{declaration: []}
+      type = %DataType.Structure{declaration: []}
 
       assert Encoding.decode(type, <<>>) == {:ok, %{}, <<>>}
       assert Encoding.decode(type, "tail") == {:ok, %{}, "tail"}
@@ -1005,11 +1026,13 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "nests the other container types" do
-      type = %ExVirt.XDR.Structure{
+      type = %DataType.Structure{
         declaration: [
-          name: %ExVirt.XDR.String{},
-          tags: %ExVirt.XDR.VariableLengthArray{subtype: %ExVirt.XDR.Integer{}},
-          inner: %ExVirt.XDR.Structure{declaration: [flag: %ExVirt.XDR.Boolean{}]}
+          name: %DataType.String{},
+          tags: %DataType.VariableLengthArray{subtype: %DataType.Integer{}},
+          inner: %DataType.Structure{
+            declaration: [flag: %DataType.Boolean{}]
+          }
         ]
       }
 
@@ -1023,11 +1046,11 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     property "round-trips any value of the declaration" do
-      type = %ExVirt.XDR.Structure{
+      type = %DataType.Structure{
         declaration: [
-          count: %ExVirt.XDR.UnsignedInteger{},
-          name: %ExVirt.XDR.String{},
-          tags: %ExVirt.XDR.VariableLengthArray{subtype: %ExVirt.XDR.Integer{}}
+          count: %DataType.UnsignedInteger{},
+          name: %DataType.String{},
+          tags: %DataType.VariableLengthArray{subtype: %DataType.Integer{}}
         ]
       }
 
@@ -1045,12 +1068,17 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Union" do
+  describe "ExVirt.XDR.DataType.Union" do
     setup do
       %{
-        type: %ExVirt.XDR.Union{
-          discriminant: %ExVirt.XDR.Enumeration{declaration: %{number: 0, text: 1, nothing: 2}},
-          declaration: %{number: %ExVirt.XDR.Integer{}, text: %ExVirt.XDR.String{}}
+        type: %DataType.Union{
+          discriminant: %DataType.Enumeration{
+            declaration: %{number: 0, text: 1, nothing: 2}
+          },
+          declaration: %{
+            number: %DataType.Integer{},
+            text: %DataType.String{}
+          }
         }
       }
     end
@@ -1061,24 +1089,27 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "takes any type the standard allows as a discriminant" do
-      type = %ExVirt.XDR.Union{
-        discriminant: %ExVirt.XDR.Boolean{},
-        declaration: %{true => %ExVirt.XDR.Integer{}, false => %ExVirt.XDR.String{}}
+      type = %DataType.Union{
+        discriminant: %DataType.Boolean{},
+        declaration: %{
+          true => %DataType.Integer{},
+          false => %DataType.String{}
+        }
       }
 
       assert encoded(type, {true, 7}) == {:ok, <<0, 0, 0, 1, 0, 0, 0, 7>>}
       assert encoded(type, {false, "no"}) == {:ok, <<0, 0, 0, 0, 0, 0, 0, 2, "no", 0, 0>>}
 
-      type = %ExVirt.XDR.Union{
-        discriminant: %ExVirt.XDR.UnsignedInteger{},
-        declaration: %{7 => %ExVirt.XDR.Integer{}}
+      type = %DataType.Union{
+        discriminant: %DataType.UnsignedInteger{},
+        declaration: %{7 => %DataType.Integer{}}
       }
 
       assert encoded(type, {7, -1}) == {:ok, <<0, 0, 0, 7, 255, 255, 255, 255>>}
     end
 
     test "falls back to the default arm", %{type: type} do
-      type = %{type | default: %ExVirt.XDR.UnsignedInteger{}}
+      type = %{type | default: %DataType.UnsignedInteger{}}
 
       assert encoded(type, {:nothing, 9}) == {:ok, <<0, 0, 0, 2, 0, 0, 0, 9>>}
       assert Encoding.decode(type, <<0, 0, 0, 2, 0, 0, 0, 9>>) == {:ok, {:nothing, 9}, <<>>}
@@ -1123,13 +1154,16 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "nests inside a structure" do
-      type = %ExVirt.XDR.Structure{
+      type = %DataType.Structure{
         declaration: [
-          result: %ExVirt.XDR.Union{
-            discriminant: %ExVirt.XDR.Boolean{},
-            declaration: %{true => %ExVirt.XDR.Integer{}, false => %ExVirt.XDR.String{}}
+          result: %DataType.Union{
+            discriminant: %DataType.Boolean{},
+            declaration: %{
+              true => %DataType.Integer{},
+              false => %DataType.String{}
+            }
           },
-          serial: %ExVirt.XDR.UnsignedInteger{}
+          serial: %DataType.UnsignedInteger{}
         ]
       }
 
@@ -1155,9 +1189,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Void" do
+  describe "ExVirt.XDR.DataType.Void" do
     setup do
-      %{type: %ExVirt.XDR.Void{}}
+      %{type: %DataType.Void{}}
     end
 
     test "encodes to no bytes", %{type: type} do
@@ -1176,9 +1210,12 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "carries a void arm of a union" do
-      type = %ExVirt.XDR.Union{
-        discriminant: %ExVirt.XDR.Enumeration{declaration: %{number: 0, nothing: 1}},
-        declaration: %{number: %ExVirt.XDR.Integer{}, nothing: %ExVirt.XDR.Void{}}
+      type = %DataType.Union{
+        discriminant: %DataType.Enumeration{declaration: %{number: 0, nothing: 1}},
+        declaration: %{
+          number: %DataType.Integer{},
+          nothing: %DataType.Void{}
+        }
       }
 
       assert encoded(type, {:nothing, nil}) == {:ok, <<0, 0, 0, 1>>}
@@ -1189,11 +1226,11 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "carries a void component of a structure" do
-      type = %ExVirt.XDR.Structure{
+      type = %DataType.Structure{
         declaration: [
-          before: %ExVirt.XDR.UnsignedInteger{},
-          padding: %ExVirt.XDR.Void{},
-          after: %ExVirt.XDR.UnsignedInteger{}
+          before: %DataType.UnsignedInteger{},
+          padding: %DataType.Void{},
+          after: %DataType.UnsignedInteger{}
         ]
       }
 
@@ -1211,9 +1248,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.Optional" do
+  describe "ExVirt.XDR.DataType.Optional" do
     setup do
-      %{type: %ExVirt.XDR.Optional{subtype: %ExVirt.XDR.Integer{}}}
+      %{type: %DataType.Optional{subtype: %DataType.Integer{}}}
     end
 
     test "encodes an absent value as a false on its own", %{type: type} do
@@ -1250,7 +1287,7 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "carries an optional string, as the remote protocol declares one" do
-      type = %ExVirt.XDR.Optional{subtype: %ExVirt.XDR.String{}}
+      type = %DataType.Optional{subtype: %DataType.String{}}
 
       assert encoded(type, "test:///default") ==
                {:ok, <<0, 0, 0, 1, 0, 0, 0, 15, "test:///default", 0>>}
@@ -1262,10 +1299,10 @@ defmodule ExVirt.XDR.EncodingTest do
     end
 
     test "nests inside a structure" do
-      type = %ExVirt.XDR.Structure{
+      type = %DataType.Structure{
         declaration: [
-          name: %ExVirt.XDR.Optional{subtype: %ExVirt.XDR.String{}},
-          flags: %ExVirt.XDR.UnsignedInteger{}
+          name: %DataType.Optional{subtype: %DataType.String{}},
+          flags: %DataType.UnsignedInteger{}
         ]
       }
 
@@ -1288,9 +1325,9 @@ defmodule ExVirt.XDR.EncodingTest do
     end
   end
 
-  describe "ExVirt.XDR.String" do
+  describe "ExVirt.XDR.DataType.String" do
     setup do
-      %{type: %ExVirt.XDR.String{}}
+      %{type: %DataType.String{}}
     end
 
     test "encodes an ascii string behind its length", %{type: type} do
@@ -1341,28 +1378,28 @@ defmodule ExVirt.XDR.EncodingTest do
   # One of every type, configured so that nothing is left nil.
   defp encodings do
     [
-      %ExVirt.XDR.Integer{},
-      %ExVirt.XDR.UnsignedInteger{},
-      %ExVirt.XDR.HyperInteger{},
-      %ExVirt.XDR.UnsignedHyperInteger{},
-      %ExVirt.XDR.Float{},
-      %ExVirt.XDR.Float{strict: true},
-      %ExVirt.XDR.Double{},
-      %ExVirt.XDR.Quadruple{},
-      %ExVirt.XDR.Boolean{},
-      %ExVirt.XDR.Enumeration{declaration: %{red: 0}},
-      %ExVirt.XDR.Void{},
-      %ExVirt.XDR.String{},
-      %ExVirt.XDR.FixedLengthOpaque{length: 2},
-      %ExVirt.XDR.VariableLengthOpaque{},
-      %ExVirt.XDR.FixedLengthArray{length: 2, subtype: %ExVirt.XDR.Integer{}},
-      %ExVirt.XDR.VariableLengthArray{subtype: %ExVirt.XDR.Integer{}},
-      %ExVirt.XDR.Structure{declaration: [count: %ExVirt.XDR.Integer{}]},
-      %ExVirt.XDR.Union{
-        discriminant: %ExVirt.XDR.Boolean{},
-        declaration: %{true => %ExVirt.XDR.Integer{}}
+      %DataType.Integer{},
+      %DataType.UnsignedInteger{},
+      %DataType.HyperInteger{},
+      %DataType.UnsignedHyperInteger{},
+      %DataType.Float{},
+      %DataType.Float{strict: true},
+      %DataType.Double{},
+      %DataType.Quadruple{},
+      %DataType.Boolean{},
+      %DataType.Enumeration{declaration: %{red: 0}},
+      %DataType.Void{},
+      %DataType.String{},
+      %DataType.FixedLengthOpaque{length: 2},
+      %DataType.VariableLengthOpaque{},
+      %DataType.FixedLengthArray{length: 2, subtype: %DataType.Integer{}},
+      %DataType.VariableLengthArray{subtype: %DataType.Integer{}},
+      %DataType.Structure{declaration: [count: %DataType.Integer{}]},
+      %DataType.Union{
+        discriminant: %DataType.Boolean{},
+        declaration: %{true => %DataType.Integer{}}
       },
-      %ExVirt.XDR.Optional{subtype: %ExVirt.XDR.Integer{}}
+      %DataType.Optional{subtype: %DataType.Integer{}}
     ]
   end
 
@@ -1393,7 +1430,7 @@ defmodule ExVirt.XDR.EncodingTest do
       %{},
       %{count: 1},
       %Value{sign: 0, exponent: 1, mantissa: 0},
-      %ExVirt.XDR.Integer{},
+      %DataType.Integer{},
       self(),
       make_ref(),
       1..2,

@@ -1,4 +1,4 @@
-defmodule ExVirt.XDR.Quadruple.Value do
+defmodule ExVirt.XDR.DataType.Quadruple.Value do
   @moduledoc """
   The three fields of an IEEE 754 quadruple precision number.
 
