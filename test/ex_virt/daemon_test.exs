@@ -41,6 +41,28 @@ defmodule ExVirt.DaemonTest do
     refute File.dir?(ctx.runtime_dir)
   end
 
+  test "stop/2 keeps the directories when asked", ctx do
+    daemon = start_daemon(ctx)
+
+    assert :ok = Daemon.stop(daemon, sweep: false)
+
+    assert File.dir?(ctx.root)
+    assert File.dir?(ctx.runtime_dir)
+  end
+
+  test "a second daemon reuses a root the first one kept", ctx do
+    first = start_daemon(ctx)
+    :ok = Daemon.stop(first, sweep: false)
+
+    second = Daemon.start!(ctx.root, runtime_dir: ctx.runtime_dir, idle_timeout_secs: 5)
+
+    try do
+      assert File.exists?(second.socket)
+    after
+      Daemon.stop(second)
+    end
+  end
+
   test "sweep!/2 removes directories whose daemon exited", ctx do
     File.mkdir_p!(Path.join(ctx.runtime_dir, "libvirt"))
     File.write!(Path.join(ctx.runtime_dir, "libvirt/libvirtd.pid"), "999999999\n")

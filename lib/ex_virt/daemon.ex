@@ -106,12 +106,26 @@ defmodule ExVirt.Daemon do
 
   @doc """
   Stops the daemon and removes both of its directories.
+
+  ## Options
+
+    * `:sweep` - whether to remove the directories. Pass `false` to keep them,
+      which keeps both of the things a daemon writes under `<root>/cache`: its
+      own log beside the log of every guest it ran, and what the QEMU driver
+      learned of each emulator. Probing those again costs several seconds, so a
+      run against `qemu:///session` is far quicker on a root a previous one
+      kept. Defaults to `true`.
+
   """
-  @spec stop(t()) :: :ok
-  def stop(%__MODULE__{} = daemon) do
+  @spec stop(t(), keyword()) :: :ok
+  def stop(%__MODULE__{} = daemon, opts \\ []) do
     kill(daemon.os_pid)
     await(fn -> not alive?(daemon.os_pid) end, 5000)
-    sweep!(daemon.root, daemon.runtime_dir)
+
+    if Keyword.get(opts, :sweep, true) do
+      sweep!(daemon.root, daemon.runtime_dir)
+    end
+
     :ok
   end
 

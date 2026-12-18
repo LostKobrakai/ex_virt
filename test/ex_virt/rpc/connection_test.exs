@@ -1,0 +1,168 @@
+defmodule ExVirt.RPC.ConnectionTest do
+  use ExVirt.DaemonCase, async: true
+
+  alias ExVirt.RPC.Connection
+  alias ExVirt.RPC.Error
+
+  setup %{daemon: daemon, world: world} do
+    {:ok, connection} = Connection.start_link(socket: daemon.socket, uri: world)
+    %{connection: connection}
+  end
+
+  describe "call/3" do
+    test "returns the decoded return value", %{connection: connection} do
+      assert {:ok, info} = Connection.call(connection, :node_get_info)
+
+      assert info.cpus == 16
+      assert info.model |> Enum.take_while(&(&1 != 0)) |> List.to_string() == "i686"
+    end
+
+    @tag domains: [ExVirt.DaemonCase.domain_xml("alpha")]
+    test "returns nil where a procedure declares no return value", %{connection: connection} do
+      assert {:ok, %{dom: dom}} =
+               Connection.call(connection, :domain_lookup_by_name, %{name: "alpha"})
+
+      assert {:ok, nil} = Connection.call(connection, :domain_suspend, %{dom: dom})
+    end
+
+    @tag domains: [ExVirt.DaemonCase.domain_xml("alpha")]
+    test "carries the arguments of a procedure", %{connection: connection} do
+      assert {:ok, %{dom: dom}} =
+               Connection.call(connection, :domain_lookup_by_name, %{name: "alpha"})
+
+      assert dom.name == "alpha"
+      assert byte_size(dom.uuid) == 16
+    end
+
+    test "returns the error a reply carries", %{connection: connection} do
+      assert {:error, %Error{} = error} =
+               Connection.call(connection, :domain_lookup_by_name, %{name: "nope"})
+
+      assert error.message == "Domain not found"
+      assert error.code == 42
+    end
+
+    test "keeps answering after an error", %{connection: connection} do
+      assert {:error, %Error{}} =
+               Connection.call(connection, :domain_lookup_by_name, %{name: "nope"})
+
+      assert {:ok, _info} = Connection.call(connection, :node_get_info)
+    end
+  end
+
+  describe "concurrent calls" do
+    @tag domains: Enum.map(1..12, &ExVirt.DaemonCase.domain_xml("d#{&1}"))
+    test "answer each caller with its own reply", %{connection: connection} do
+      names = for n <- 1..12, do: "d#{n}"
+
+      results =
+        names
+        |> Task.async_stream(
+          fn name ->
+            {name, Connection.call(connection, :domain_lookup_by_name, %{name: name})}
+          end,
+          max_concurrency: 12,
+          ordered: false
+        )
+        |> Enum.map(fn {:ok, result} -> result end)
+
+      for {name, result} <- results do
+        assert {:ok, %{dom: %{name: ^name}}} = result
+      end
+
+      assert length(results) == 12
+    end
+
+    test "survive a reply that arrives out of order", %{connection: connection} do
+      # NODE_GET_INFO returns 160 bytes and CONNECT_GET_LIB_VERSION 8, so the
+      # daemon's workers finish them in a different order than they were sent.
+      tasks =
+        for _n <- 1..20 do
+          Task.async(fn ->
+            {Connection.call(connection, :node_get_info),
+             Connection.call(connection, :connect_get_lib_version)}
+          end)
+        end
+
+      for task <- tasks do
+        assert {{:ok, %{cpus: 16}}, {:ok, %{lib_ver: version}}} = Task.await(task, 5_000)
+        assert version > 1_000_000
+      end
+    end
+  end
+
+  describe "timeouts" do
+    setup do
+      stub = ExVirt.Test.StubDaemon.start!()
+      on_exit(fn -> ExVirt.Test.StubDaemon.stop(stub) end)
+      %{stub: stub}
+    end
+
+    test "answers a call the daemon leaves unanswered", %{stub: stub} do
+      {:ok, connection} =
+        Connection.start_link(
+          socket: stub.socket,
+          uri: "test:///default",
+          call_timeout: 50,
+          keepalive_interval: :infinity
+        )
+
+      assert {:error, :timeout} = Connection.call(connection, :node_get_info, %{}, 1_000)
+      assert Process.alive?(connection)
+    end
+
+    @tag :capture_log
+    test "stops where a ping goes unanswered", %{stub: stub} do
+      Process.flag(:trap_exit, true)
+
+      {:ok, connection} =
+        Connection.start_link(
+          socket: stub.socket,
+          uri: "test:///default",
+          keepalive_interval: 20,
+          keepalive_timeout: 50
+        )
+
+      assert_receive {:EXIT, ^connection, :keepalive_timeout}, 1_000
+    end
+
+    test "never pings where the interval is infinity", %{stub: stub} do
+      {:ok, connection} =
+        Connection.start_link(
+          socket: stub.socket,
+          uri: "test:///default",
+          keepalive_interval: :infinity
+        )
+
+      Process.sleep(100)
+
+      assert Process.alive?(connection)
+    end
+  end
+
+  describe "opening" do
+    test "answers a call that arrives before the uri is open", %{daemon: daemon, world: world} do
+      {:ok, connection} = Connection.start_link(socket: daemon.socket, uri: world)
+
+      assert {:ok, _info} = Connection.call(connection, :node_get_info)
+    end
+
+    @tag :capture_log
+    test "stops where the daemon refuses the uri", %{daemon: daemon} do
+      Process.flag(:trap_exit, true)
+
+      {:ok, connection} = Connection.start_link(socket: daemon.socket, uri: "test:///nope")
+
+      assert_receive {:EXIT, ^connection, {:handshake_failed, {:error, _error}}}, 1_000
+    end
+  end
+
+  describe "close/1" do
+    test "stops the connection", %{connection: connection} do
+      ref = Process.monitor(connection)
+
+      assert :ok = Connection.close(connection)
+      assert_receive {:DOWN, ^ref, :process, ^connection, :normal}, 1_000
+    end
+  end
+end
