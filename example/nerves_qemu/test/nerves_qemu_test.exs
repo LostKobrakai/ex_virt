@@ -1,6 +1,7 @@
 defmodule NervesQemuTest do
   use ExUnit.Case
 
+  alias ExVirt.Constants.DomainCreateFlags
   alias ExVirt.Nerves.MAC
   alias ExVirt.RPC.Connection
   alias ExVirt.RPC.Remote
@@ -103,7 +104,10 @@ defmodule NervesQemuTest do
       Connection.call(
         connection,
         Remote.Domain.CreateXml,
-        %{xml_desc: domain_xml(name, disk, opts), flags: 2},
+        %{
+          xml_desc: domain_xml(name, disk, opts),
+          flags: DomainCreateFlags.bitmask([:start_autodestroy])
+        },
         10_000
       )
 

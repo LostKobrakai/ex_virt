@@ -42,7 +42,10 @@ defmodule ExVirt.MixProject do
       extras: ["README.md"],
       # The sidebar carries 456 procedures, so it shows each one as the name it
       # has inside its group rather than repeating the namespace on every line.
-      nest_modules_by_prefix: [ExVirt.XDR.DataType | Enum.map(@procedure_groups, &prefix/1)],
+      nest_modules_by_prefix: [
+        ExVirt.Constants,
+        ExVirt.XDR.DataType | Enum.map(@procedure_groups, &prefix/1)
+      ],
       groups_for_modules:
         [
           Daemon: [ExVirt.Daemon],
@@ -59,6 +62,12 @@ defmodule ExVirt.MixProject do
             ExVirt.RPC.Remote.Generator,
             ExVirt.RPC.Remote.Types
           ],
+          Constants: [
+            ExVirt.Constants,
+            ExVirt.Constants.Enum,
+            ExVirt.Constants.Parser
+          ],
+          "libvirt enumerations": [~r/^ExVirt\.Constants\./],
           XDR: [
             ExVirt.XDR.DataDescription,
             ExVirt.XDR.Encoding,

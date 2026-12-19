@@ -1,8 +1,7 @@
 # ExVirt
 
 A libvirt client for Elixir that speaks the daemon's own RPC protocol over its
-unix socket. It loads no `libvirt.so` and carries no NIF or port program, so a
-call crosses no language boundary and a slow reply blocks no scheduler.
+unix socket.
 
 ## Status
 
@@ -20,13 +19,8 @@ libvirt describes its wire protocol in XDR (RFC 4506), in files that ship with
 its source. ExVirt keeps copies of three of them under `priv/rpc`, pinned to
 libvirt v12.8.0, and reads them while it compiles.
 
-`ExVirt.RPC.Remote.Generator` turns that description into a module per
-procedure, 456 of them, each under the group it belongs to:
-`ExVirt.RPC.Remote.Domain.GetXmlDesc` holds `proc/0` for its number, `req/1`
-encoding its arguments and `resp/1` decoding its reply, all with specs. A
-definition several payloads share sits in `ExVirt.RPC.Remote.Types` instead of
-being repeated. The encoder and decoder are in `ExVirt.XDR.Encoding`, and
-`ExVirt.RPC.Message` handles the header every procedure rides in.
+Every procedure becomes a module of its own under `ExVirt.RPC.Remote`, each
+implementing `ExVirt.RPC.Procedure`.
 
 Moving to another libvirt release means copying three files. `priv/rpc/README.md`
 has the command and lists the constants libvirt defines outside them.
@@ -40,6 +34,7 @@ has the command and lists the constants libvirt defines outside them.
     uri: "test:///default"
   )
 
+alias ExVirt.Constants.DomainXMLFlags
 alias ExVirt.RPC.Remote
 
 {:ok, %{domains: domains}} =
@@ -51,9 +46,13 @@ alias ExVirt.RPC.Remote
 {:ok, %{xml: xml}} =
   ExVirt.RPC.Connection.call(connection, Remote.Domain.GetXmlDesc, %{
     dom: hd(domains),
-    flags: 0
+    flags: DomainXMLFlags.bitmask([:inactive])
   })
 ```
+
+Every `flags` field is a libvirt bitmask, and which one depends on the
+procedure. `ExVirt.Constants` holds them, one module per enumeration, so the
+number comes from a name rather than from libvirt's documentation.
 
 A connection is one `gen_statem` owning one socket. The daemon answers several
 calls at once and finishes them in whatever order it likes, so a reply reaches

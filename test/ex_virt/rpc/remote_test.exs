@@ -47,9 +47,10 @@ defmodule ExVirt.RPC.RemoteTest do
     end
 
     test "take nothing but an empty map where a procedure declares no arguments" do
-      # Built at run time. The spec says the empty map, so a literal here would
-      # be a compile warning rather than the failure this covers.
-      args = Enum.into([flags: 0], %{})
+      # `Process.get/2` hides the value from the type checker, which reads the
+      # spec and would reject this call while compiling rather than leaving it
+      # to fail here.
+      args = Process.get(:unused, %{flags: 0})
 
       assert_raise FunctionClauseError, fn -> Remote.Connect.Close.req(args) end
     end
