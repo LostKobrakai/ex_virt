@@ -61,14 +61,40 @@ defmodule ExVirt.RPC.Remote.Generator do
   """
   @spec group(atom()) :: String.t()
   def group(name) do
+    {_prefix, label} = entry(name)
+    label
+  end
+
+  @doc """
+  The module a procedure gets, under `ExVirt.RPC.Remote`.
+
+  The group becomes the namespace and the rest of the name becomes the module
+  in it, so `:domain_event_block_job` reaches
+  `ExVirt.RPC.Remote.DomainEvents.BlockJob`. Every group is named after a
+  prefix its procedures share, which is what leaves a name to strip.
+  """
+  @spec module(atom()) :: module()
+  def module(name) do
+    {prefix, label} = entry(name)
+
+    rest =
+      name
+      |> Atom.to_string()
+      |> String.replace_prefix(prefix <> "_", "")
+
+    Module.concat([ExVirt.RPC.Remote, camelize(label), camelize(rest)])
+  end
+
+  defp entry(name) do
     text = Atom.to_string(name)
 
-    {_prefix, label} =
-      Enum.find(@by_length, fn {prefix, _label} ->
-        text == prefix or String.starts_with?(text, prefix <> "_")
-      end)
+    Enum.find(@by_length, fn {prefix, _label} ->
+      text == prefix or String.starts_with?(text, prefix <> "_")
+    end)
+  end
 
-    label
+  defp camelize(text) do
+    text |> String.split(~r/[\s_]+/) |> Enum.map_join(&String.capitalize/1)
   end
 
   @doc """
@@ -140,8 +166,11 @@ defmodule ExVirt.RPC.Remote.Generator do
   defp calls(ast) do
     {_ast, names} =
       Macro.prewalk(ast, [], fn
-        {name, _meta, []} = node, acc when is_atom(name) -> {node, [name | acc]}
-        node, acc -> {node, acc}
+        {{:., _dot, [_module, name]}, _meta, []} = node, acc when is_atom(name) ->
+          {node, [name | acc]}
+
+        node, acc ->
+          {node, acc}
       end)
 
     names
@@ -179,7 +208,7 @@ defmodule ExVirt.RPC.Remote.Generator do
   """
   @spec spec(term(), map(), %{atom() => term()}) :: Macro.t()
   def spec({:named, name}, _index, named) when is_map_key(named, name) do
-    {name, [], []}
+    quote(do: ExVirt.RPC.Remote.Types.unquote(name)())
   end
 
   def spec({:named, name}, index, named) do
@@ -342,7 +371,7 @@ defmodule ExVirt.RPC.Remote.Generator do
   @spec constructor(struct(), %{term() => atom()}) :: Macro.t()
   def constructor(type, shared) do
     case Map.fetch(shared, type) do
-      {:ok, function} -> quote(do: unquote(function)())
+      {:ok, function} -> quote(do: ExVirt.RPC.Remote.Types.unquote(function)())
       :error -> build_constructor(type, shared)
     end
   end

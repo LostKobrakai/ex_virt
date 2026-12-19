@@ -20,10 +20,12 @@ libvirt describes its wire protocol in XDR (RFC 4506), in files that ship with
 its source. ExVirt keeps copies of three of them under `priv/rpc`, pinned to
 libvirt v12.8.0, and reads them while it compiles.
 
-`ExVirt.RPC.Remote.Generator` turns that description into
-`ExVirt.RPC.Remote`: 456 procedures, each with a `_proc/0` giving its number,
-a `_req/1` encoding its arguments and a `_resp/1` decoding its reply, all with
-specs. The encoder and decoder are in `ExVirt.XDR.Encoding`, and
+`ExVirt.RPC.Remote.Generator` turns that description into a module per
+procedure, 456 of them, each under the group it belongs to:
+`ExVirt.RPC.Remote.Domain.GetXmlDesc` holds `proc/0` for its number, `req/1`
+encoding its arguments and `resp/1` decoding its reply, all with specs. A
+definition several payloads share sits in `ExVirt.RPC.Remote.Types` instead of
+being repeated. The encoder and decoder are in `ExVirt.XDR.Encoding`, and
 `ExVirt.RPC.Message` handles the header every procedure rides in.
 
 Moving to another libvirt release means copying three files. `priv/rpc/README.md`
@@ -38,14 +40,16 @@ has the command and lists the constants libvirt defines outside them.
     uri: "test:///default"
   )
 
+alias ExVirt.RPC.Remote
+
 {:ok, %{domains: domains}} =
-  ExVirt.RPC.Connection.call(connection, :connect_list_all_domains, %{
+  ExVirt.RPC.Connection.call(connection, Remote.Connect.ListAllDomains, %{
     need_results: 10,
     flags: 0
   })
 
 {:ok, %{xml: xml}} =
-  ExVirt.RPC.Connection.call(connection, :domain_get_xml_desc, %{
+  ExVirt.RPC.Connection.call(connection, Remote.Domain.GetXmlDesc, %{
     dom: hd(domains),
     flags: 0
   })

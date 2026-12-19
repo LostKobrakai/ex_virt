@@ -2,17 +2,22 @@ defmodule ExVirt.RPC.Remote do
   @moduledoc """
   The procedures of `REMOTE_PROGRAM`, generated from `remote_protocol.x`.
 
-  Each procedure gets three functions, where `connect_open` stands for any of
-  them:
+  Each of the 456 procedures gets a module of its own, under the group it
+  belongs to: `:domain_get_xml_desc` reaches
+  `ExVirt.RPC.Remote.Domain.GetXmlDesc`, and `:domain_event_block_job` reaches
+  `ExVirt.RPC.Remote.DomainEvents.BlockJob`. Every module holds the same three
+  functions:
 
-    * `connect_open_proc/0` returns the number the header carries
-    * `connect_open_req/1` encodes an argument map into a payload
-    * `connect_open_resp/1` decodes a payload into a map
+    * `proc/0` returns the number the header carries
+    * `req/1` encodes an argument map into a payload
+    * `resp/1` decodes a payload into a map
 
-  A procedure that declares no arguments takes none, so its request function has
-  no parameter: `connect_close_req/0`. A procedure that declares no return value
-  still takes the payload, and hands it back untouched alongside `nil`, which
-  leaves a caller able to check that the reply carried nothing.
+  A procedure that declares no arguments still takes a map, and accepts only an
+  empty one. A procedure that declares no return value still takes the payload,
+  and hands it back untouched alongside `nil`, which leaves a caller able to
+  check that the reply carried nothing. Both keep the three functions the same
+  shape everywhere, so a caller holding a module needs to know nothing else
+  about it.
 
   They cover the payload alone. `ExVirt.RPC.Message` wraps one in a packet,
   because the header needs a serial number that only a connection can hand out.
@@ -29,41 +34,38 @@ defmodule ExVirt.RPC.Remote do
   """
 
   alias ExVirt.RPC.Remote.Generator
-  alias ExVirt.XDR.Encoding
 
   generated = Generator.build()
 
   @procedures Generator.table(generated.procedures)
   @names generated.procedures |> Enum.map(&elem(&1, 0)) |> Enum.sort()
-
-  # A definition more than one payload names, and that holds a map or a union,
-  # earns a type of its own. Three of libvirt's object references resolve to the
-  # same term, so these keep a reader able to tell them apart.
-  for {name, body, constructor} <- generated.types do
-    if body do
-      @type unquote(name)() :: unquote(body)
-    end
-
-    if constructor do
-      defp unquote(name)(), do: unquote(constructor)
-    end
-  end
+  @modules Map.new(generated.procedures, fn {name, _} -> {name, Generator.module(name)} end)
+  @module_set @modules |> Map.values() |> MapSet.new()
 
   @doc """
-  Every procedure of the description, by the name its functions carry.
+  Every procedure of the description, by the name its module is built from.
   """
-  @doc group: "Procedure table"
   @spec procedures() :: [atom()]
   def procedures, do: @names
 
   @doc """
+  The module of one procedure.
+  """
+  @spec fetch_module(atom()) :: {:ok, module()} | :error
+  def fetch_module(name), do: Map.fetch(@modules, name)
+
+  @doc """
+  Whether a module is one of the generated procedures.
+  """
+  @spec procedure?(module()) :: boolean()
+  def procedure?(module), do: MapSet.member?(@module_set, module)
+
+  @doc """
   The number and the annotations of one procedure.
 
-  `args?` and `ret?` report whether the procedure declares each payload, and so
-  whether its request function takes an argument. The types themselves belong to
-  the generated functions.
+  `args?` and `ret?` report whether the procedure declares each payload. The
+  types themselves belong to the generated modules.
   """
-  @doc group: "Procedure table"
   @spec fetch(atom()) ::
           {:ok,
            %{
@@ -78,41 +80,53 @@ defmodule ExVirt.RPC.Remote do
   def fetch(name), do: Map.fetch(@procedures, name)
 
   for {name, procedure} <- generated.procedures do
-    @doc """
-    `#{procedure.constant} = #{procedure.number}`.
-    """
-    @doc group: procedure.group
-    @spec unquote(:"#{name}_proc")() :: unquote(procedure.number)
-    def unquote(:"#{name}_proc")(), do: unquote(procedure.number)
+    body =
+      quote do
+        @moduledoc """
+        `#{unquote(procedure.constant)} = #{unquote(procedure.number)}`, as
+        `#{unquote(inspect(name))}`.
+        """
 
-    @doc """
-    Encodes the arguments of `#{procedure.constant}`.
-    """
-    @doc group: procedure.group
-    if procedure.args do
-      @spec unquote(:"#{name}_req")(unquote(procedure.args_spec)) ::
-              {:ok, iodata()} | {:error, Encoding.error()}
-      def unquote(:"#{name}_req")(args) do
-        Encoding.encode(unquote(procedure.args), args)
-      end
-    else
-      @spec unquote(:"#{name}_req")() :: {:ok, []}
-      def unquote(:"#{name}_req")(), do: {:ok, []}
-    end
+        @behaviour ExVirt.RPC.Procedure
 
-    @doc """
-    Decodes the return value of `#{procedure.constant}`.
-    """
-    @doc group: procedure.group
-    if procedure.ret do
-      @spec unquote(:"#{name}_resp")(binary()) ::
-              {:ok, unquote(procedure.ret_spec), binary()} | {:error, binary()}
-      def unquote(:"#{name}_resp")(payload) do
-        Encoding.decode(unquote(procedure.ret), payload)
+        @doc """
+        The number `#{unquote(procedure.constant)}` carries in a header.
+        """
+        @impl ExVirt.RPC.Procedure
+        @spec proc() :: unquote(procedure.number)
+        def proc, do: unquote(procedure.number)
+
+        @doc """
+        Encodes the arguments of `#{unquote(procedure.constant)}`.
+        """
+        @impl ExVirt.RPC.Procedure
+        if unquote(procedure.args != nil) do
+          @spec req(unquote(procedure.args_spec)) ::
+                  {:ok, iodata()} | {:error, ExVirt.XDR.Encoding.error()}
+          def req(args) do
+            ExVirt.XDR.Encoding.encode(unquote(procedure.args), args)
+          end
+        else
+          @spec req(%{}) :: {:ok, []}
+          def req(args) when map_size(args) == 0, do: {:ok, []}
+        end
+
+        @doc """
+        Decodes the return value of `#{unquote(procedure.constant)}`.
+        """
+        @impl ExVirt.RPC.Procedure
+        if unquote(procedure.ret != nil) do
+          @spec resp(binary()) ::
+                  {:ok, unquote(procedure.ret_spec), binary()} | {:error, binary()}
+          def resp(payload) do
+            ExVirt.XDR.Encoding.decode(unquote(procedure.ret), payload)
+          end
+        else
+          @spec resp(binary()) :: {:ok, nil, binary()}
+          def resp(payload), do: {:ok, nil, payload}
+        end
       end
-    else
-      @spec unquote(:"#{name}_resp")(binary()) :: {:ok, nil, binary()}
-      def unquote(:"#{name}_resp")(payload), do: {:ok, nil, payload}
-    end
+
+    Module.create(Generator.module(name), body, Macro.Env.location(__ENV__))
   end
 end

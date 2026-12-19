@@ -92,11 +92,15 @@ defmodule ExVirt.RPC.Connection do
   @doc """
   Calls a procedure and waits for its reply.
 
+  `procedure` is one of the modules under `ExVirt.RPC.Remote`, such as
+  `ExVirt.RPC.Remote.Domain.GetXmlDesc`. Anything else comes back as
+  `{:error, {:unknown_procedure, procedure}}` without reaching the daemon.
+
   Returns what the procedure declares as its return value, or `nil` where it
   declares none. A reply the daemon marks as an error comes back as
   `{:error, %ExVirt.RPC.Error{}}`.
   """
-  @spec call(:gen_statem.server_ref(), atom(), map(), timeout()) ::
+  @spec call(:gen_statem.server_ref(), module(), map(), timeout()) ::
           {:ok, map() | nil} | {:error, Error.t() | term()}
   def call(connection, procedure, args \\ %{}, timeout \\ 5_000) do
     :gen_statem.call(connection, {:call, procedure, args}, timeout)
@@ -142,9 +146,9 @@ defmodule ExVirt.RPC.Connection do
 
   @doc false
   def opening(:enter, _old, data) do
-    {:ok, payload} = Remote.connect_open_req(%{name: data.uri, flags: 0})
+    {:ok, payload} = Remote.Connect.Open.req(%{name: data.uri, flags: 0})
 
-    case send_call(data, Remote.connect_open_proc(), payload) do
+    case send_call(data, Remote.Connect.Open.proc(), payload) do
       {:ok, data} ->
         {:keep_state, data, [{:state_timeout, data.handshake_timeout, :handshake}]}
 
@@ -181,9 +185,9 @@ defmodule ExVirt.RPC.Connection do
 
   @doc false
   def negotiating(:enter, _old, data) do
-    {:ok, payload} = Remote.connect_supports_feature_req(%{feature: @feature_keepalive})
+    {:ok, payload} = Remote.Connect.SupportsFeature.req(%{feature: @feature_keepalive})
 
-    case send_call(data, Remote.connect_supports_feature_proc(), payload) do
+    case send_call(data, Remote.Connect.SupportsFeature.proc(), payload) do
       {:ok, data} -> {:keep_state, data, [{:state_timeout, data.handshake_timeout, :negotiate}]}
       {:error, reason} -> {:stop, reason}
     end
@@ -201,7 +205,7 @@ defmodule ExVirt.RPC.Connection do
     case take(%{data | buffer: data.buffer <> bytes}) do
       {:ok, %Message{status: :VIR_NET_OK, payload: payload}, data} ->
         supported? =
-          match?({:ok, %{supported: 1}, <<>>}, Remote.connect_supports_feature_resp(payload))
+          match?({:ok, %{supported: 1}, <<>>}, Remote.Connect.SupportsFeature.resp(payload))
 
         {:next_state, :connected, %{data | keepalive?: supported?, pending: %{}}}
 
@@ -367,25 +371,26 @@ defmodule ExVirt.RPC.Connection do
   end
 
   defp reply(%Message{payload: payload}, procedure) do
-    case apply(Remote, :"#{procedure}_resp", [payload]) do
+    case procedure.resp(payload) do
       {:ok, value, <<>>} -> {:ok, value}
       {:ok, _value, rest} -> {:error, {:trailing_bytes, byte_size(rest)}}
       {:error, _rest} -> {:error, :malformed_reply}
     end
   end
 
+  # A caller naming a module that is not a procedure is caught here rather than
+  # reaching the daemon. `Remote` knows them all at compile time, so this asks
+  # it rather than the code server, which would have to load the module first.
   defp procedure_number(procedure) do
-    if function_exported?(Remote, :"#{procedure}_proc", 0) do
-      {:ok, apply(Remote, :"#{procedure}_proc", [])}
+    if Remote.procedure?(procedure) do
+      {:ok, procedure.proc()}
     else
       {:error, {:unknown_procedure, procedure}}
     end
   end
 
   defp encode(procedure, args) do
-    arguments = if function_exported?(Remote, :"#{procedure}_req", 1), do: [args], else: []
-
-    with {:ok, payload} <- apply(Remote, :"#{procedure}_req", arguments) do
+    with {:ok, payload} <- procedure.req(args) do
       {:ok, IO.iodata_to_binary(payload)}
     end
   end

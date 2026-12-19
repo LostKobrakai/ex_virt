@@ -20,40 +20,48 @@ defmodule ExVirt.RPC.RemoteTest do
 
   describe "procedure numbers" do
     test "come from the remote_procedure enumeration" do
-      assert Remote.connect_open_proc() == 1
-      assert Remote.connect_close_proc() == 2
-      assert Remote.node_get_info_proc() == 6
-      assert Remote.domain_lookup_by_name_proc() == 23
-      assert Remote.connect_get_lib_version_proc() == 157
+      assert Remote.Connect.Open.proc() == 1
+      assert Remote.Connect.Close.proc() == 2
+      assert Remote.Node.GetInfo.proc() == 6
+      assert Remote.Domain.LookupByName.proc() == 23
+      assert Remote.Connect.GetLibVersion.proc() == 157
     end
   end
 
   describe "request payloads" do
     test "encode to the bytes libvirtd accepts" do
-      assert {:ok, iodata} = Remote.connect_open_req(%{name: "test:///default", flags: 0})
+      assert {:ok, iodata} = Remote.Connect.Open.req(%{name: "test:///default", flags: 0})
 
       assert IO.iodata_to_binary(iodata) == @connect_open_args
     end
 
     test "carry an absent optional as a false on its own" do
-      assert {:ok, iodata} = Remote.connect_open_req(%{name: nil, flags: 0})
+      assert {:ok, iodata} = Remote.Connect.Open.req(%{name: nil, flags: 0})
 
       assert IO.iodata_to_binary(iodata) == <<0::32, 0::32>>
     end
 
     test "are empty for a procedure that declares no arguments" do
-      assert Remote.connect_close_req() == {:ok, []}
-      assert Remote.node_get_info_req() == {:ok, []}
+      assert Remote.Connect.Close.req(%{}) == {:ok, []}
+      assert Remote.Node.GetInfo.req(%{}) == {:ok, []}
+    end
+
+    test "take nothing but an empty map where a procedure declares no arguments" do
+      # Built at run time. The spec says the empty map, so a literal here would
+      # be a compile warning rather than the failure this covers.
+      args = Enum.into([flags: 0], %{})
+
+      assert_raise FunctionClauseError, fn -> Remote.Connect.Close.req(args) end
     end
 
     test "report a component the value leaves out" do
-      assert {:error, {_index, :missing_component}} = Remote.connect_open_req(%{flags: 0})
+      assert {:error, {_index, :missing_component}} = Remote.Connect.Open.req(%{flags: 0})
     end
   end
 
   describe "response payloads" do
     test "decode a reply into a map" do
-      assert {:ok, info, <<>>} = Remote.node_get_info_resp(@node_get_info_ret)
+      assert {:ok, info, <<>>} = Remote.Node.GetInfo.resp(@node_get_info_ret)
 
       assert info.memory == 3_145_728
       assert info.cpus == 16
@@ -66,8 +74,8 @@ defmodule ExVirt.RPC.RemoteTest do
     end
 
     test "are nil for a procedure that declares no return value" do
-      assert Remote.connect_open_resp(<<>>) == {:ok, nil, <<>>}
-      assert Remote.connect_close_resp(<<>>) == {:ok, nil, <<>>}
+      assert Remote.Connect.Open.resp(<<>>) == {:ok, nil, <<>>}
+      assert Remote.Connect.Close.resp(<<>>) == {:ok, nil, <<>>}
     end
   end
 
@@ -96,38 +104,49 @@ defmodule ExVirt.RPC.RemoteTest do
       assert length(Remote.procedures()) == 456
     end
 
-    test "gives each procedure the three generated functions" do
+    test "gives each procedure a module with the same three functions" do
       missing =
         for name <- Remote.procedures(),
-            {:ok, procedure} = Remote.fetch(name),
-            {suffix, arity} <- [
-              {"_proc", 0},
-              {"_req", if(procedure.args?, do: 1, else: 0)},
-              {"_resp", 1}
-            ],
-            not function_exported?(Remote, :"#{name}#{suffix}", arity),
-            do: {name, suffix, arity}
+            {:ok, module} = Remote.fetch_module(name),
+            Code.ensure_loaded!(module),
+            {function, arity} <- [proc: 0, req: 1, resp: 1],
+            not function_exported?(module, function, arity),
+            do: {name, function, arity}
 
       assert missing == []
     end
 
-    test "takes no argument where a procedure declares none" do
+    test "makes every module an ExVirt.RPC.Procedure" do
+      without =
+        for name <- Remote.procedures(),
+            {:ok, module} = Remote.fetch_module(name),
+            Code.ensure_loaded!(module),
+            behaviours = module.__info__(:attributes)[:behaviour] || [],
+            ExVirt.RPC.Procedure not in behaviours,
+            do: name
+
+      assert without == []
+    end
+
+    test "names every module after the group of its procedure" do
+      assert Remote.fetch_module(:domain_get_xml_desc) == {:ok, Remote.Domain.GetXmlDesc}
+      assert Remote.fetch_module(:domain_event_block_job) == {:ok, Remote.DomainEvents.BlockJob}
+      assert Remote.fetch_module(:storage_vol_get_info) == {:ok, Remote.StorageVolumes.GetInfo}
+      assert Remote.fetch_module(:nope) == :error
+    end
+
+    test "counts the procedures that declare no arguments" do
       without_args =
         Enum.filter(Remote.procedures(), &match?({:ok, %{args?: false}}, Remote.fetch(&1)))
 
       assert length(without_args) == 83
-
-      for name <- without_args do
-        refute function_exported?(Remote, :"#{name}_req", 1)
-        assert function_exported?(Remote, :"#{name}_req", 0)
-      end
     end
 
     test "encodes a request and decodes a response for every procedure" do
       broken =
         for name <- Remote.procedures(),
-            {:ok, procedure} = Remote.fetch(name),
-            result = round_trip(name, procedure),
+            {:ok, module} = Remote.fetch_module(name),
+            result = round_trip(module),
             result != :ok,
             do: {name, result}
 
@@ -135,20 +154,26 @@ defmodule ExVirt.RPC.RemoteTest do
     end
   end
 
+  describe "procedure?/1" do
+    test "holds for a generated module and for nothing else" do
+      assert Remote.procedure?(Remote.Domain.GetXmlDesc)
+      refute Remote.procedure?(Remote)
+      refute Remote.procedure?(String)
+    end
+  end
+
   # Exercises both generated functions against empty input. A procedure with
   # arguments rejects an empty map, which still proves the type is wired up.
-  defp round_trip(name, procedure) do
-    arguments = if procedure.args?, do: [%{}], else: []
-
+  defp round_trip(module) do
     request =
-      case apply(Remote, :"#{name}_req", arguments) do
+      case module.req(%{}) do
         {:ok, _iodata} -> :ok
         {:error, {_index, :missing_component}} -> :ok
         other -> {:req, other}
       end
 
     response =
-      case apply(Remote, :"#{name}_resp", [<<>>]) do
+      case module.resp(<<>>) do
         {:ok, _value, <<>>} -> :ok
         {:error, <<>>} -> :ok
         other -> {:resp, other}

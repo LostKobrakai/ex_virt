@@ -3,6 +3,7 @@ defmodule ExVirt.RPC.ConnectionTest do
 
   alias ExVirt.RPC.Connection
   alias ExVirt.RPC.Error
+  alias ExVirt.RPC.Remote
 
   setup %{daemon: daemon, world: world} do
     {:ok, connection} = Connection.start_link(socket: daemon.socket, uri: world)
@@ -11,7 +12,7 @@ defmodule ExVirt.RPC.ConnectionTest do
 
   describe "call/3" do
     test "returns the decoded return value", %{connection: connection} do
-      assert {:ok, info} = Connection.call(connection, :node_get_info)
+      assert {:ok, info} = Connection.call(connection, Remote.Node.GetInfo)
 
       assert info.cpus == 16
       assert info.model |> Enum.take_while(&(&1 != 0)) |> List.to_string() == "i686"
@@ -20,15 +21,15 @@ defmodule ExVirt.RPC.ConnectionTest do
     @tag domains: [ExVirt.DaemonCase.domain_xml("alpha")]
     test "returns nil where a procedure declares no return value", %{connection: connection} do
       assert {:ok, %{dom: dom}} =
-               Connection.call(connection, :domain_lookup_by_name, %{name: "alpha"})
+               Connection.call(connection, Remote.Domain.LookupByName, %{name: "alpha"})
 
-      assert {:ok, nil} = Connection.call(connection, :domain_suspend, %{dom: dom})
+      assert {:ok, nil} = Connection.call(connection, Remote.Domain.Suspend, %{dom: dom})
     end
 
     @tag domains: [ExVirt.DaemonCase.domain_xml("alpha")]
     test "carries the arguments of a procedure", %{connection: connection} do
       assert {:ok, %{dom: dom}} =
-               Connection.call(connection, :domain_lookup_by_name, %{name: "alpha"})
+               Connection.call(connection, Remote.Domain.LookupByName, %{name: "alpha"})
 
       assert dom.name == "alpha"
       assert byte_size(dom.uuid) == 16
@@ -36,7 +37,7 @@ defmodule ExVirt.RPC.ConnectionTest do
 
     test "returns the error a reply carries", %{connection: connection} do
       assert {:error, %Error{} = error} =
-               Connection.call(connection, :domain_lookup_by_name, %{name: "nope"})
+               Connection.call(connection, Remote.Domain.LookupByName, %{name: "nope"})
 
       assert error.message == "Domain not found"
       assert error.code == 42
@@ -44,9 +45,9 @@ defmodule ExVirt.RPC.ConnectionTest do
 
     test "keeps answering after an error", %{connection: connection} do
       assert {:error, %Error{}} =
-               Connection.call(connection, :domain_lookup_by_name, %{name: "nope"})
+               Connection.call(connection, Remote.Domain.LookupByName, %{name: "nope"})
 
-      assert {:ok, _info} = Connection.call(connection, :node_get_info)
+      assert {:ok, _info} = Connection.call(connection, Remote.Node.GetInfo)
     end
   end
 
@@ -59,7 +60,7 @@ defmodule ExVirt.RPC.ConnectionTest do
         names
         |> Task.async_stream(
           fn name ->
-            {name, Connection.call(connection, :domain_lookup_by_name, %{name: name})}
+            {name, Connection.call(connection, Remote.Domain.LookupByName, %{name: name})}
           end,
           max_concurrency: 12,
           ordered: false
@@ -79,8 +80,8 @@ defmodule ExVirt.RPC.ConnectionTest do
       tasks =
         for _n <- 1..20 do
           Task.async(fn ->
-            {Connection.call(connection, :node_get_info),
-             Connection.call(connection, :connect_get_lib_version)}
+            {Connection.call(connection, Remote.Node.GetInfo),
+             Connection.call(connection, Remote.Connect.GetLibVersion)}
           end)
         end
 
@@ -107,7 +108,7 @@ defmodule ExVirt.RPC.ConnectionTest do
           keepalive_interval: :infinity
         )
 
-      assert {:error, :timeout} = Connection.call(connection, :node_get_info, %{}, 1_000)
+      assert {:error, :timeout} = Connection.call(connection, Remote.Node.GetInfo, %{}, 1_000)
       assert Process.alive?(connection)
     end
 
@@ -144,7 +145,7 @@ defmodule ExVirt.RPC.ConnectionTest do
     test "answers a call that arrives before the uri is open", %{daemon: daemon, world: world} do
       {:ok, connection} = Connection.start_link(socket: daemon.socket, uri: world)
 
-      assert {:ok, _info} = Connection.call(connection, :node_get_info)
+      assert {:ok, _info} = Connection.call(connection, Remote.Node.GetInfo)
     end
 
     @tag :capture_log

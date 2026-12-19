@@ -3,6 +3,7 @@ defmodule NervesQemuTest do
 
   alias ExVirt.Nerves.MAC
   alias ExVirt.RPC.Connection
+  alias ExVirt.RPC.Remote
 
   @vmnet_socket "/opt/homebrew/var/run/socket_vmnet"
 
@@ -101,13 +102,13 @@ defmodule NervesQemuTest do
     {:ok, %{dom: dom}} =
       Connection.call(
         connection,
-        :domain_create_xml,
+        Remote.Domain.CreateXml,
         %{xml_desc: domain_xml(name, disk, opts), flags: 2},
         10_000
       )
 
     {:ok, %{xml: xml}} =
-      Connection.call(connection, :domain_get_xml_desc, %{dom: dom, flags: 0}, 10_00)
+      Connection.call(connection, Remote.Domain.GetXmlDesc, %{dom: dom, flags: 0}, 10_00)
 
     [_all, pty] = Regex.run(~r{<serial type='pty'>.*?<source path='([^']+)'}s, xml)
     pty

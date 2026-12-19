@@ -13,11 +13,11 @@ defmodule ExVirt.MixProject do
     ]
   end
 
-  # `ExVirt.RPC.Remote` marks every generated function with `@doc group:`.
-  # Listing the titles here sets the order they appear in, which the docs chunk
-  # does not carry.
-  @doc_groups [
-    "Procedure table",
+  # `ExVirt.RPC.Remote` puts every procedure in a module under the group it
+  # belongs to. Listing the groups here gives each namespace a section of its
+  # own, in the order they belong in. A project configuration is read before
+  # that module compiles, so it cannot ask the generator for them.
+  @procedure_groups [
     "Connect",
     "Authentication",
     "Node",
@@ -40,23 +40,44 @@ defmodule ExVirt.MixProject do
     [
       main: "readme",
       extras: ["README.md"],
-      groups_for_docs:
-        Enum.map(@doc_groups, fn title -> {title, fn meta -> meta[:group] == title end} end),
-      groups_for_modules: [
-        Daemon: [ExVirt.Daemon],
-        RPC: [~r/^ExVirt\.RPC\./],
-        # Listed one by one so the data types keep a group of their own. A
-        # regular expression here would take them too.
-        XDR: [
-          ExVirt.XDR.DataDescription,
-          ExVirt.XDR.Encoding,
-          ExVirt.XDR.Encoding.Helpers,
-          ExVirt.XDR.Resolver
-        ],
-        "XDR data types": [~r/^ExVirt\.XDR\.DataType/]
-      ]
+      # The sidebar carries 456 procedures, so it shows each one as the name it
+      # has inside its group rather than repeating the namespace on every line.
+      nest_modules_by_prefix: [ExVirt.XDR.DataType | Enum.map(@procedure_groups, &prefix/1)],
+      groups_for_modules:
+        [
+          Daemon: [ExVirt.Daemon],
+          # Listed one by one so the generated procedures do not land here. A
+          # regular expression over the namespace would take all 456 of them.
+          RPC: [
+            ExVirt.RPC.Connection,
+            ExVirt.RPC.Description,
+            ExVirt.RPC.Error,
+            ExVirt.RPC.Message,
+            ExVirt.RPC.Procedure,
+            ExVirt.RPC.ProcedureAnnotations,
+            ExVirt.RPC.Remote,
+            ExVirt.RPC.Remote.Generator,
+            ExVirt.RPC.Remote.Types
+          ],
+          XDR: [
+            ExVirt.XDR.DataDescription,
+            ExVirt.XDR.Encoding,
+            ExVirt.XDR.Encoding.Helpers,
+            ExVirt.XDR.Resolver
+          ],
+          "XDR data types": [~r/^ExVirt\.XDR\.DataType/]
+        ] ++ Enum.map(@procedure_groups, &{:"Procedures: #{&1}", [namespace(&1)]})
     ]
   end
+
+  defp prefix(label) do
+    Module.concat(
+      ExVirt.RPC.Remote,
+      label |> String.split(" ") |> Enum.map_join(&String.capitalize/1)
+    )
+  end
+
+  defp namespace(label), do: ~r/^#{Regex.escape(inspect(prefix(label)))}\./
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(_env), do: ["lib"]
