@@ -42,4 +42,29 @@ defmodule ExVirt.Nerves do
       other -> other
     end
   end
+
+  def await_ip(pid, interface, condition, opts \\ []) when is_function(condition, 1) do
+    interval = Keyword.get(opts, :interval, 100)
+    attempts = Keyword.get(opts, :attempts, 300)
+    interface_cl = String.to_charlist(interface)
+
+    address =
+      interval
+      |> Stream.interval()
+      |> Stream.take(attempts)
+      |> Enum.find_value(fn _ ->
+        {:ok, interfaces} = :peer.call(pid, :inet, :getifaddrs, [])
+        {_name, opts} = List.keyfind(interfaces, interface_cl, 0)
+
+        opts
+        |> Keyword.get_values(:addr)
+        |> Enum.find(condition)
+      end)
+
+    if is_nil(address) do
+      raise "Interface #{interface} never took an address matching the provided condition."
+    end
+
+    address
+  end
 end
