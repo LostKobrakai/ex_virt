@@ -46,14 +46,18 @@
 ## Enable heartbeat monitoring of the Erlang runtime system
 -heart -env HEART_BEAT_TIMEOUT 30
 
-## Start the Elixir shell
-
+## Start the Elixir shell, or a peer node for a host to attach to.
+##
+## Under `MIX_ENV=peer` the console is PeerBridge's control channel, so there is
+## no shell on it and nothing reads `-extra`. config/target.exs points erlinit at
+## peer_bridge for the same environment; one without the other leaves a guest
+## that boots but never answers.
+<%= if Mix.env() == :peer do %>
+-user peer
+<% else %>
 -noshell
 -user elixir
 -run elixir start_cli
-
-## Enable colors in the shell
--elixir ansi_enabled true
 
 ## Options added after -extra are interpreted as plain arguments and can be
 ## retrieved using :init.get_plain_arguments(). Options before the "--" are
@@ -62,3 +66,6 @@
 -extra --no-halt
 --
 --dot-iex /etc/iex.exs
+<% end %>
+## Enable colors in the shell
+-elixir ansi_enabled true

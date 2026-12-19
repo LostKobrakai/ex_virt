@@ -75,8 +75,9 @@ defmodule NervesQemuTest do
   end
 
   def create_img(root) do
-    # How do we get that without Mix.target matching?
-    fw_path = "_build/qemu_aarch64_dev/nerves/images/nerves_qemu.fw"
+    # Built by test_helper.exs, which sets both of these. This runs on the host,
+    # so Mix.Project.build_path/0 here would name the host build instead.
+    fw_path = "_build/qemu_aarch64_peer/nerves/images/nerves_qemu.fw"
     disk_path = Path.join(root, "virtual-disk.img")
 
     {_, 0} =

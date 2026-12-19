@@ -20,12 +20,12 @@ config :nerves, :erlinit, update_clock: true
 # this one with `:peer` over the console. erlinit appends the erlexec arguments
 # to this program, which starts the BEAM itself, so there is still only one.
 #
-# Nerves reads this while it builds, where `RELEASE_NAME` is not set yet, so the
-# release being built cannot be told apart here. The caller says which it wants
-# instead: `mix firmware nerves_qemu_peer` goes with `PEER_BRIDGE=1`, and
-# `test/test_helper.exs` sets it. Without it the firmware keeps nbtty and its
-# interactive console.
-if System.get_env("PEER_BRIDGE") do
+# This cannot be a release step, and so cannot be asked for by the release that
+# wants it: Nerves writes erlinit.config from `post_extract`, which runs during
+# `loadpaths`, long before a release step. `RELEASE_NAME` is no help either,
+# being set when a release boots rather than while one is built. The environment
+# is, and it also keeps the two firmwares in build directories of their own.
+if config_env() == :peer do
   config :nerves, :erlinit, alternate_exec: "/srv/erlang/bin/peer_bridge"
 end
 

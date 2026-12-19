@@ -1,8 +1,8 @@
 Mix.shell().info("Preparing test VM")
 
 {_, 0} =
-  System.cmd("mix", ["firmware", "nerves_qemu_peer"],
-    env: [{"MIX_TARGET", "qemu_aarch64"}, {"PEER_BRIDGE", "1"}],
+  System.cmd("mix", ["firmware"],
+    env: [{"MIX_TARGET", "qemu_aarch64"}, {"MIX_ENV", "peer"}],
     into: IO.stream()
   )
 
