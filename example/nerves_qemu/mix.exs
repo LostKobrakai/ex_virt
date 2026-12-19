@@ -14,7 +14,7 @@ defmodule NervesQemu.MixProject do
       listeners: listeners(Mix.target(), Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
-      releases: [{@app, release()}]
+      releases: releases()
     ]
   end
 
@@ -38,6 +38,10 @@ defmodule NervesQemu.MixProject do
       {:logger_backends, "~> 1.0"},
       {:ring_logger, "~> 0.11.0"},
       {:toolshed, "~> 0.5.0"},
+      {:ex_virt, path: "../../", only: [:dev, :test]},
+
+      # Lets a host node drive this one with `:peer` over the console tty.
+      {:peer_bridge, github: "fhunleth/peer_bridge"},
 
       # Allow Nerves.Runtime on host to support development, testing and CI.
       # See config/host.exs for usage.
@@ -55,15 +59,32 @@ defmodule NervesQemu.MixProject do
     ]
   end
 
-  def release do
+  def releases do
+    # Erlang distribution is not started automatically.
+    # See https://nerves-pack.hexdocs.pm/readme.html#erlang-distribution
     [
-      overwrite: true,
-      # Erlang distribution is not started automatically.
-      # See https://nerves-pack.hexdocs.pm/readme.html#erlang-distribution
-      cookie: "#{@app}_cookie",
-      include_erts: &Nerves.erts/0,
-      steps: [&Nerves.init_release/1, :assemble],
-      strip_beams: Mix.env() == :prod or [keep: ["Docs"]]
+      nerves_qemu: [
+        overwrite: true,
+        cookie: "#{@app}_cookie",
+        include_erts: &Nerves.erts/0,
+        steps: [&Nerves.init_release/1, :assemble],
+        strip_beams: Mix.env() == :prod or [keep: ["Docs"]]
+      ],
+      nerves_qemu_peer: [
+        overwrite: true,
+        # See https://github.com/nerves-project/nerves/issues/1277
+        # path: "tmp/peer_release",
+        # firmware_path: "tmp/peer_fw",
+        cookie: "#{@app}_cookie",
+        include_erts: &Nerves.erts/0,
+        steps: [
+          &Nerves.init_release/1,
+          &ExVirt.Nerves.install_peer_bridge/1,
+          :assemble
+        ],
+        strip_beams: Mix.env() == :prod or [keep: ["Docs"]],
+        rel_templates_path: "rel_peer"
+      ]
     ]
   end
 

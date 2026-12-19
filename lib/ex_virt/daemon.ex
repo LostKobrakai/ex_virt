@@ -6,12 +6,37 @@ defmodule ExVirt.Daemon do
   file sit under a runtime directory, which defaults to `<root>/run`. Daemons
   with different directories share nothing, so several can run side by side.
 
-  A unix socket path is limited to around 100 bytes, and the socket lands at
-  `<runtime_dir>/libvirt/libvirt-sock`. Point `:runtime_dir` at a short path
-  when `root` is deep. The system temporary directory on macOS spends about half
-  the budget on its own, as do the per-test directories that ExUnit's `:tmp_dir`
-  tag creates. A path that does not fit makes `libvirtd` exit with `Unable to
-  initialize network sockets`.
+  ## Why the sockets live outside `root`
+
+  A unix socket path holds 104 bytes counting the terminator, leaving 103 for
+  the path. That is a constant of the operating system, not a setting: XNU
+  declares `char sun_path[104]` and Linux 108. Nothing can raise it.
+
+  libvirt builds its socket paths by appending to the directories it is given,
+  and neither says how much it needs nor promises that the amount will hold. It
+  has reached 40 bytes for a guest's monitor,
+  `/libvirt/qemu/lib/qmp-XXXXXX/qmp.monitor`, and a release may make it longer.
+  Its own defaults leave room, because `/run/libvirt` and `~/.config/libvirt`
+  are short. A `root` chosen by a caller does not: anything inside a project, a
+  deep checkout, or a per-test directory from ExUnit's `:tmp_dir` tag can spend
+  the whole budget by itself.
+
+  So the daemon is never told where `root` is. It is told a symlink to it,
+  `/tmp/exvirt-$USER/<digest of root>`, and builds everything under that. The
+  files still land in `root`, since the kernel follows the link when it opens
+  them, but the path libvirt holds stays short however deep `root` sits. The
+  digest keeps one root's daemon apart from another's and keeps the link stable,
+  so a second `start!/2` on the same root still finds the first one's pid file.
+
+  This works because a unix socket is bound to the path as written, and the
+  kernel resolves the link afterwards. Nothing in libvirt expands it first.
+
+  `:link_dir` moves the link for a caller who wants it somewhere other than
+  `/tmp`. Nothing checks its length: libvirt neither says how much it appends
+  nor promises the amount will hold, so a check would be a guess dressed as a
+  guarantee. Too long shows up as `Unable to initialize network sockets` when
+  the daemon starts, or `Monitor path ... too big for destination` while it
+  probes an emulator.
 
   `start!/2` runs the monolithic `libvirtd`, not a per-driver daemon. Only
   `libvirtd` serves the `test:///` driver: `virtqemud` accepts no driver type
@@ -21,16 +46,18 @@ defmodule ExVirt.Daemon do
   The daemon exits once `:idle_timeout_secs` passes with no client connected.
   That timer stops while any client is connected, so a daemon in use stays up,
   and a daemon whose caller exited first shuts down on its own. Both directories
-  outlive the process, so `sweep!/2` removes the directories of a daemon that
-  already exited.
+  outlives the process, so `sweep!/1` removes the root of a daemon that already
+  exited.
   """
 
-  @enforce_keys [:root, :runtime_dir, :socket, :os_pid]
-  defstruct [:root, :runtime_dir, :socket, :os_pid]
+  @enforce_keys [:root, :runtime_dir, :config_dir, :link_dir, :socket, :os_pid]
+  defstruct [:root, :runtime_dir, :config_dir, :link_dir, :socket, :os_pid]
 
   @type t :: %__MODULE__{
           root: Path.t(),
           runtime_dir: Path.t(),
+          config_dir: Path.t(),
+          link_dir: Path.t(),
           socket: Path.t(),
           os_pid: pos_integer()
         }
@@ -43,8 +70,8 @@ defmodule ExVirt.Daemon do
 
     * `:binary` - path to the `libvirtd` executable. Defaults to the one found
       on `PATH`.
-    * `:runtime_dir` - directory holding the socket and PID file. Defaults to
-      `<root>/run`. Use a short path to stay within the socket path limit.
+    * `:link_dir` - the short path the daemon reaches `root` through. Defaults
+      to `/tmp/exvirt-$USER/<digest of root>`, and is removed on `stop/2`.
     * `:idle_timeout_secs` - seconds with no client connected before the daemon
       exits. Defaults to `30`.
 
@@ -60,21 +87,26 @@ defmodule ExVirt.Daemon do
           """
       end)
 
-    runtime_dir = Keyword.get(opts, :runtime_dir, Path.join(root, "run"))
+    link = Keyword.get(opts, :link_dir, link_dir(root))
+    runtime_dir = Path.join(link, "run")
+    config_dir = Path.join(link, "config")
     idle_timeout = Keyword.get(opts, :idle_timeout_secs, 30)
 
-    File.mkdir_p!(runtime_dir)
-    Enum.each(~w(config cache), &File.mkdir_p!(Path.join(root, &1)))
+    check_not_running!(runtime_dir)
+
+    File.mkdir_p!(root)
+    relink!(link, root)
+    Enum.each([runtime_dir, config_dir, Path.join(link, "cache")], &File.mkdir_p!/1)
 
     case System.cmd(binary, ["-d", "-t", Integer.to_string(idle_timeout)],
-           env: env(root, runtime_dir),
+           env: env(link, runtime_dir, config_dir),
            stderr_to_stdout: true
          ) do
       {_output, 0} ->
         :ok
 
       {output, status} ->
-        sweep!(root, runtime_dir)
+        sweep!(root)
         raise "#{binary} exited with #{status}: #{output}"
     end
 
@@ -83,6 +115,8 @@ defmodule ExVirt.Daemon do
     daemon = %__MODULE__{
       root: root,
       runtime_dir: runtime_dir,
+      config_dir: config_dir,
+      link_dir: link,
       socket: Path.join([runtime_dir, "libvirt", "libvirt-sock"]),
       os_pid: pid
     }
@@ -105,7 +139,7 @@ defmodule ExVirt.Daemon do
   end
 
   @doc """
-  Stops the daemon and removes both of its directories.
+  Stops the daemon and removes the directories it was given.
 
   ## Options
 
@@ -123,28 +157,62 @@ defmodule ExVirt.Daemon do
     await(fn -> not alive?(daemon.os_pid) end, 5000)
 
     if Keyword.get(opts, :sweep, true) do
-      sweep!(daemon.root, daemon.runtime_dir)
+      sweep!(daemon.root)
+      File.rm(daemon.link_dir)
     end
 
     :ok
   end
 
   @doc """
-  Removes `root` and `runtime_dir` unless a daemon is still running.
+  Removes `root` unless a daemon is still running under it.
 
-  Reads the PID file under `runtime_dir`, so this also applies to directories
-  left behind by an earlier run. Returns `{:error, :daemon_running}` when that
-  PID is alive.
+  Reads the PID file at `<root>/run/libvirt/libvirtd.pid`, so this also applies
+  to a root left behind by an earlier run. Returns `{:error, :daemon_running}`
+  when that PID is alive.
   """
-  @spec sweep!(Path.t(), Path.t()) :: :ok | {:error, :daemon_running}
-  def sweep!(root, runtime_dir) do
-    if daemon_running?(runtime_dir) do
+  @spec sweep!(Path.t()) :: :ok | {:error, :daemon_running}
+  def sweep!(root) do
+    if daemon_running?(Path.join(root, "run")) do
       {:error, :daemon_running}
     else
-      File.rm_rf!(runtime_dir)
       File.rm_rf!(root)
       :ok
     end
+  end
+
+  # The short name `root` is reached by. One per root, named from a digest of
+  # it, so daemons stay apart and a second start on the same root still finds
+  # the pid file of the first.
+  defp link_dir(root) do
+    digest =
+      :crypto.hash(:sha256, Path.expand(root))
+      |> Base.url_encode64(padding: false)
+      |> binary_part(0, 10)
+
+    Path.join(["/tmp", "exvirt-#{System.get_env("USER", "nobody")}", digest])
+  end
+
+  # libvirtd holds a lock on its pid file for as long as it runs, and reports a
+  # second one starting on the same directory as `Unable to obtain pidfile`.
+  # Naming the process that holds it says more, and leaves the caller to decide
+  # what to do about it rather than this function stopping it for them.
+  defp check_not_running!(runtime_dir) do
+    if os_pid = read_pid(runtime_dir) do
+      if alive?(os_pid) do
+        raise """
+        a daemon is already running on this runtime directory, as process #{os_pid}:
+
+            #{Path.join(runtime_dir, "libvirt/libvirtd.pid")}
+
+        It holds a lock on that pid file until it exits, which it does once \
+        `:idle_timeout_secs` passes with no client connected. Stop it with \
+        `ExVirt.Daemon.stop/2`, or wait for it.
+        """
+      end
+    end
+
+    :ok
   end
 
   defp daemon_running?(runtime_dir) do
@@ -163,12 +231,23 @@ defmodule ExVirt.Daemon do
     end
   end
 
-  defp env(root, runtime_dir) do
+  # Every path here goes through the link, so that nothing libvirt builds out of
+  # them is longer than it has to be.
+  defp env(link, runtime_dir, config_dir) do
     %{
       "XDG_RUNTIME_DIR" => runtime_dir,
-      "XDG_CONFIG_HOME" => Path.join(root, "config"),
-      "XDG_CACHE_HOME" => Path.join(root, "cache")
+      "XDG_CONFIG_HOME" => config_dir,
+      "XDG_CACHE_HOME" => Path.join(link, "cache")
     }
+  end
+
+  defp relink!(link, root) do
+    File.mkdir_p!(Path.dirname(link))
+
+    case File.read_link(link) do
+      {:ok, ^root} -> :ok
+      _other -> File.rm_rf!(link) && File.ln_s!(root, link)
+    end
   end
 
   defp alive?(os_pid) do

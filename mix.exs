@@ -72,6 +72,7 @@ defmodule ExVirt.MixProject do
   defp deps do
     [
       {:nimble_parsec, "~> 1.4", runtime: false},
+      {:peer_bridge, github: "fhunleth/peer_bridge", runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test]},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false, warn_if_outdated: true}
     ]

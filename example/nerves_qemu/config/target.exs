@@ -16,6 +16,19 @@ config :nerves_runtime, startup_guard_enabled: true
 # Advance the system clock on devices without a real-time clock.
 config :nerves, :erlinit, update_clock: true
 
+# Start the BEAM through PeerBridge rather than nbtty, so a host node can drive
+# this one with `:peer` over the console. erlinit appends the erlexec arguments
+# to this program, which starts the BEAM itself, so there is still only one.
+#
+# Nerves reads this while it builds, where `RELEASE_NAME` is not set yet, so the
+# release being built cannot be told apart here. The caller says which it wants
+# instead: `mix firmware nerves_qemu_peer` goes with `PEER_BRIDGE=1`, and
+# `test/test_helper.exs` sets it. Without it the firmware keeps nbtty and its
+# interactive console.
+if System.get_env("PEER_BRIDGE") do
+  config :nerves, :erlinit, alternate_exec: "/srv/erlang/bin/peer_bridge"
+end
+
 # Default to not starting so that the console logger isn't started. See
 # runtime.exs for logger configuration.
 config :logger, :default_handler, false
