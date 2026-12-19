@@ -8,13 +8,28 @@ Copies of libvirt's XDR data descriptions, taken from tag **v12.8.0**.
 | `remote_protocol.x` | `src/remote/remote_protocol.x` | `REMOTE_PROGRAM`, its 456 procedures |
 | `virkeepaliveprotocol.x` | `src/rpc/virkeepaliveprotocol.x` | `KEEPALIVE_PROGRAM` |
 
-To move to another release, copy the three files from that tag:
+## License
+
+These three files come from libvirt, not from ExVirt. libvirt licenses them
+under the GNU Lesser General Public License, version 2.1 or any later version,
+and `COPYING.LESSER` here is the copy that satisfies the notice each file
+carries. `remote_protocol.x` is copyright Red Hat and Daniel P. Berrange,
+`virnetprotocol.x` copyright Red Hat. Both state the terms in their own header.
+
+`virkeepaliveprotocol.x` carries no header. The copy here is byte-identical to
+the upstream file, which has none either, so the project's license covers it
+rather than a notice of its own.
+
+## Moving to another release
+
+Copy the three files from that tag:
 
 ```sh
 tag=v12.8.0
 for f in src/remote/remote_protocol.x src/rpc/virnetprotocol.x src/rpc/virkeepaliveprotocol.x; do
   curl -fL "https://raw.githubusercontent.com/libvirt/libvirt/$tag/$f" -o "priv/rpc/$(basename "$f")"
 done
+curl -fL "https://raw.githubusercontent.com/libvirt/libvirt/$tag/COPYING.LESSER" -o priv/rpc/COPYING.LESSER
 ```
 
 The protocol only ever gains messages, so a newer file stays compatible with an
