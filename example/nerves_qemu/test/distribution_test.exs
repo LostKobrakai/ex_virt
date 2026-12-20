@@ -23,23 +23,21 @@ defmodule NervesQemu.DistributionTest do
           pid
         end
 
-      [hostname_one, hostname_two] =
+      # The cookie is the test's own, so two tests gossiping on the segment at
+      # the same time cannot join each other's cluster.
+      [node_one, node_two] =
         for peer <- [one, two] do
-          address = ExVirt.Nerves.await_ip(peer, "eth0", &match?({192, 168, 105, _}, &1))
-          hostname = :"nerves@#{:inet.ntoa(address)}"
-          :peer.call(peer, System, :cmd, ["epmd", ["-daemon"]])
+          {:ok, node} =
+            :peer.call(peer, NervesQemu.Gossip, :start_distribution, [test], 10_000)
 
-          {:ok, _} = :peer.call(peer, Node, :start, [hostname])
-          :peer.call(peer, Node, :set_cookie, [test])
-
-          hostname
+          node
         end
 
-      assert {:ok, _} = :peer.call(one, NervesQemu.Gossip, :await_connect, [25_000], 30_000)
-      assert {:ok, _} = :peer.call(one, NervesQemu.Gossip, :await_connect, [25_000], 30_000)
+      assert {:ok, _} = :peer.call(one, NervesQemu.Gossip, :await_connect, [10_000], 15_000)
+      assert {:ok, _} = :peer.call(two, NervesQemu.Gossip, :await_connect, [10_000], 15_000)
 
-      assert [hostname_two] == :peer.call(one, Node, :list, [:connected])
-      assert [hostname_one] == :peer.call(two, Node, :list, [:connected])
+      assert [node_two] == :peer.call(one, Node, :list, [:connected])
+      assert [node_one] == :peer.call(two, Node, :list, [:connected])
     end
   end
 end
