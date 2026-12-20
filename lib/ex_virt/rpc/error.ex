@@ -5,11 +5,12 @@ defmodule ExVirt.RPC.Error do
   A reply holds one of these whatever the procedure, so its shape comes from
   `virNetMessageError` of `virnetprotocol.x` rather than from the procedure.
 
-  `code` and `domain` number the error and the part of libvirt it comes from.
-  `virterror.h` names both: 42 is `VIR_ERR_NO_DOMAIN`, and domain 12 is
-  `VIR_FROM_TEST`.
+  `code`, `domain` and `level` arrive as the numbers libvirt sends.
+  `code_name/1`, `domain_name/1` and `level_name/1` read them through the
+  enumerations of `virterror.h`.
   """
 
+  alias ExVirt.Constants
   alias ExVirt.RPC.Description
   alias ExVirt.XDR.Encoding
   alias ExVirt.XDR.Resolver
@@ -56,6 +57,24 @@ defmodule ExVirt.RPC.Error do
       int2: fields.int2
     }
   end
+
+  @doc """
+  The name of the error, such as `:err_no_domain` for 42.
+  """
+  @spec code_name(t()) :: atom()
+  def code_name(%__MODULE__{code: code}), do: Constants.ErrorNumber.member(code)
+
+  @doc """
+  The part of libvirt the error came from, such as `:qemu` for 10.
+  """
+  @spec domain_name(t()) :: atom()
+  def domain_name(%__MODULE__{domain: domain}), do: Constants.ErrorDomain.member(domain)
+
+  @doc """
+  How bad it is: `:none`, `:warning` or `:error`.
+  """
+  @spec level_name(t()) :: atom()
+  def level_name(%__MODULE__{level: level}), do: Constants.ErrorLevel.member(level)
 
   @impl true
   def message(%__MODULE__{message: nil, code: code}), do: "libvirt error #{code}"

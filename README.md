@@ -7,10 +7,10 @@ unix socket.
 
 Early, and not published on Hex.
 
-The protocol layer is in place: every procedure libvirt declares is generated,
-framing and error replies are handled, and a connection survives concurrent
-calls and keepalives. The layer above it is thin. A caller names procedures as
-atoms, passes argument maps, and writes domain XML by hand. Events and streams
+The protocol layer is in place: every procedure and event libvirt declares is
+generated, framing and error replies are handled, events are delivered, and a
+connection survives concurrent calls and keepalives. The layer above it is
+thin. A caller passes argument maps and writes domain XML by hand. Streams
 arrive and are discarded rather than delivered.
 
 ## How it works
@@ -20,7 +20,10 @@ its source. ExVirt keeps copies of three of them under `priv/rpc`, pinned to
 libvirt v12.8.0, and reads them while it compiles.
 
 Every procedure becomes a module of its own under `ExVirt.RPC.Remote`, each
-implementing `ExVirt.RPC.Procedure`.
+implementing `ExVirt.RPC.Procedure`. The daemon also sends messages nobody
+asked for, which libvirt numbers from the same enumeration but never lets a
+client call. Those become `ExVirt.RPC.Event` modules instead, carrying only
+what an event has.
 
 Moving to another libvirt release means copying three files. `priv/rpc/README.md`
 has the command and lists the constants libvirt defines outside them.
@@ -53,6 +56,33 @@ alias ExVirt.RPC.Remote
 Every `flags` field is a libvirt bitmask, and which one depends on the
 procedure. `ExVirt.Constants` holds them, one module per enumeration, so the
 number comes from a name rather than from libvirt's documentation.
+
+## Events
+
+A connection delivers events to the process that opened it, or to one named
+with `:owner`. Register for them with an ordinary call, and they arrive as
+messages:
+
+```elixir
+alias ExVirt.Constants.DomainEventID
+
+{:ok, _} =
+  ExVirt.RPC.Connection.call(connection, Remote.Connect.DomainEventCallbackRegisterAny, %{
+    eventID: DomainEventID.value(:lifecycle),
+    dom: hd(domains)
+  })
+
+receive do
+  {:ex_virt_event, Remote.DomainEvents.CallbackLifecycle, event} ->
+    ExVirt.Constants.DomainEventType.member(event.msg.event)
+end
+```
+
+That waits until the domain does something, and answers with what it did:
+`:started`, `:suspended`, `:stopped` and so on.
+
+`dom` is optional: name a domain for its events alone, or leave it out for
+every domain the connection can see.
 
 A connection is one `gen_statem` owning one socket. The daemon answers several
 calls at once and finishes them in whatever order it likes, so a reply reaches

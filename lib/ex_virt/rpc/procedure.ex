@@ -43,4 +43,5 @@ defmodule ExVirt.RPC.Procedure do
   """
   @callback resp(payload :: binary()) ::
               {:ok, map() | nil, binary()} | {:error, binary()}
+
 end

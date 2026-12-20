@@ -2,12 +2,71 @@ defmodule ExVirt.RPC.ConnectionTest do
   use ExVirt.DaemonCase, async: true
 
   alias ExVirt.RPC.Connection
+  alias ExVirt.Constants.DomainEventID
+  alias ExVirt.Constants.DomainEventType
   alias ExVirt.RPC.Error
   alias ExVirt.RPC.Remote
 
   setup %{daemon: daemon, world: world} do
     {:ok, connection} = Connection.start_link(socket: daemon.socket, uri: world)
     %{connection: connection}
+  end
+
+  describe "events" do
+    @transient """
+    <domain type='test'>
+      <name>ephemeral</name>
+      <memory unit='MiB'>128</memory>
+      <vcpu>1</vcpu>
+      <os><type>hvm</type></os>
+    </domain>
+    """
+
+    test "reach the process that opened the connection", %{connection: connection} do
+      assert {:ok, %{callbackID: _}} =
+               Connection.call(connection, Remote.Connect.DomainEventCallbackRegisterAny, %{
+                 eventID: DomainEventID.value(:lifecycle),
+                 dom: nil
+               })
+
+      assert {:ok, %{dom: dom}} =
+               Connection.call(connection, Remote.Domain.CreateXml, %{
+                 xml_desc: @transient,
+                 flags: 0
+               })
+
+      assert_receive {:ex_virt_event, Remote.DomainEvents.CallbackLifecycle, started}, 5_000
+      assert started.msg.dom.name == "ephemeral"
+      assert DomainEventType.member(started.msg.event) == :started
+
+      assert {:ok, nil} = Connection.call(connection, Remote.Domain.Destroy, %{dom: dom})
+
+      assert_receive {:ex_virt_event, Remote.DomainEvents.CallbackLifecycle, stopped}, 5_000
+      assert DomainEventType.member(stopped.msg.event) == :stopped
+    end
+
+    test "go to the owner a caller names", %{daemon: daemon, world: world} do
+      test_process = self()
+      owner = spawn_link(fn -> receive do: (message -> send(test_process, {:owner, message})) end)
+
+      {:ok, connection} =
+        Connection.start_link(socket: daemon.socket, uri: world, owner: owner)
+
+      assert {:ok, _} =
+               Connection.call(connection, Remote.Connect.DomainEventCallbackRegisterAny, %{
+                 eventID: DomainEventID.value(:lifecycle),
+                 dom: nil
+               })
+
+      assert {:ok, _} =
+               Connection.call(connection, Remote.Domain.CreateXml, %{
+                 xml_desc: @transient,
+                 flags: 0
+               })
+
+      assert_receive {:owner, {:ex_virt_event, Remote.DomainEvents.CallbackLifecycle, _}}, 5_000
+      refute_received {:ex_virt_event, _, _}
+    end
   end
 
   describe "call/3" do
@@ -41,6 +100,15 @@ defmodule ExVirt.RPC.ConnectionTest do
 
       assert error.message == "Domain not found"
       assert error.code == 42
+    end
+
+    test "names the numbers the error carries", %{connection: connection} do
+      assert {:error, %Error{} = error} =
+               Connection.call(connection, Remote.Domain.LookupByName, %{name: "nope"})
+
+      assert Error.code_name(error) == :err_no_domain
+      assert Error.level_name(error) == :error
+      assert is_atom(Error.domain_name(error))
     end
 
     test "keeps answering after an error", %{connection: connection} do

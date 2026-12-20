@@ -26,7 +26,7 @@ tag=v12.8.0
 for f in libvirt-common.h.in libvirt-domain.h libvirt-domain-checkpoint.h \
          libvirt-domain-snapshot.h libvirt-host.h libvirt-interface.h \
          libvirt-network.h libvirt-nodedev.h libvirt-nwfilter.h \
-         libvirt-secret.h libvirt-storage.h libvirt-stream.h; do
+         libvirt-secret.h libvirt-storage.h libvirt-stream.h virterror.h; do
   curl -fL "https://raw.githubusercontent.com/libvirt/libvirt/$tag/include/libvirt/$f" \
     -o "priv/include/$f"
 done

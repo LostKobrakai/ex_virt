@@ -55,6 +55,7 @@ defmodule ExVirt.MixProject do
             ExVirt.RPC.Connection,
             ExVirt.RPC.Description,
             ExVirt.RPC.Error,
+            ExVirt.RPC.Event,
             ExVirt.RPC.Message,
             ExVirt.RPC.Procedure,
             ExVirt.RPC.ProcedureAnnotations,

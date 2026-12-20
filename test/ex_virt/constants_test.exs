@@ -74,7 +74,7 @@ defmodule ExVirt.ConstantsTest do
 
   describe "enumerations/0" do
     test "lists every enumeration of the headers" do
-      assert length(Constants.enumerations()) == 172
+      assert length(Constants.enumerations()) == 175
     end
 
     test "gives each one a module implementing ExVirt.Constants.Enum" do
@@ -87,6 +87,12 @@ defmodule ExVirt.ConstantsTest do
             do: name
 
       assert broken == []
+    end
+
+    test "reads the error enumerations libvirt keeps in virterror.h" do
+      assert Constants.ErrorNumber.member(42) == :err_no_domain
+      assert Constants.ErrorLevel.member(2) == :error
+      assert Constants.ErrorDomain.member(10) == :qemu
     end
 
     test "names every module after the enumeration without the vir" do

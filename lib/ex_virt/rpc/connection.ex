@@ -42,6 +42,9 @@ defmodule ExVirt.RPC.Connection do
   alias ExVirt.RPC.Message
   alias ExVirt.RPC.Remote
 
+  require Logger
+
+  @remote_program Message.remote_program()
   @keepalive_program 0x6B656570
   # VIR_DRV_FEATURE_PROGRAM_KEEPALIVE of src/libvirt_internal.h
   @feature_keepalive 10
@@ -51,6 +54,7 @@ defmodule ExVirt.RPC.Connection do
   defstruct [
     :socket,
     :uri,
+    :owner,
     :handshake_timeout,
     :keepalive_interval,
     :keepalive_timeout,
@@ -69,6 +73,8 @@ defmodule ExVirt.RPC.Connection do
     * `:socket` - path of the daemon's unix socket. Required.
     * `:uri` - the URI the daemon opens, such as `test:///default`. Required.
     * `:name` - a name to register the process under.
+    * `:owner` - the process events are sent to. Defaults to the one calling
+      this function.
     * `:handshake_timeout` - how long the daemon has to open the URI.
       Defaults to 5000.
     * `:keepalive_interval` - how long a quiet connection waits before it pings
@@ -81,6 +87,8 @@ defmodule ExVirt.RPC.Connection do
   """
   @spec start_link(keyword()) :: :gen_statem.start_ret()
   def start_link(opts) do
+    # Captured here rather than in `init/1`, where `self/0` is the connection.
+    opts = Keyword.put_new(opts, :owner, self())
     {name, opts} = Keyword.pop(opts, :name)
 
     case name do
@@ -119,6 +127,7 @@ defmodule ExVirt.RPC.Connection do
   def init(opts) do
     data = %__MODULE__{
       uri: Keyword.fetch!(opts, :uri),
+      owner: Keyword.fetch!(opts, :owner),
       handshake_timeout: Keyword.get(opts, :handshake_timeout, 5_000),
       keepalive_interval: Keyword.get(opts, :keepalive_interval, 5_000),
       keepalive_timeout: Keyword.get(opts, :keepalive_timeout, 5_000),
@@ -315,6 +324,21 @@ defmodule ExVirt.RPC.Connection do
          data
        ) do
     {data, [{{:timeout, :pong}, :cancel}]}
+  end
+
+  # An event. The daemon sends one once a caller has registered for it, so it
+  # answers nobody and carries no serial that matches a call. The procedure
+  # number says which it is.
+  defp handle_message(%Message{prog: @remote_program, type: :VIR_NET_MESSAGE} = message, data) do
+    case Remote.decode_event(message.proc, message.payload) do
+      {:ok, module, payload} ->
+        send(data.owner, {:ex_virt_event, module, payload})
+
+      {:error, reason} ->
+        Logger.warning("dropped event #{message.proc}: #{inspect(reason)}")
+    end
+
+    {data, []}
   end
 
   defp handle_message(%Message{type: :VIR_NET_REPLY} = message, data) do

@@ -17,6 +17,7 @@ defmodule ExVirt.RPC.Remote.Generator do
           number: integer(),
           args: Macro.t() | nil,
           ret: Macro.t() | nil,
+          msg: Macro.t() | nil,
           stream: :read | :write | nil,
           generate: String.t() | nil,
           group: String.t()
@@ -146,13 +147,13 @@ defmodule ExVirt.RPC.Remote.Generator do
     %{procedures: procedures, types: drop_unused(types, procedures)}
   end
 
-  # A named type that no payload reaches needs no function to build it. The
-  # event messages hold one: they are not the arguments or the return value of
-  # any procedure, so nothing calls into them.
+  # A named type that no payload reaches needs no function to build it.
   defp drop_unused(types, procedures) do
     called =
       procedures
-      |> Enum.flat_map(fn {_name, procedure} -> [procedure.args, procedure.ret] end)
+      |> Enum.flat_map(fn {_name, procedure} ->
+        [procedure.args, procedure.ret, procedure.msg]
+      end)
       |> Enum.concat(Enum.map(types, &elem(&1, 2)))
       |> Enum.reject(&is_nil/1)
       |> Enum.flat_map(&calls/1)
@@ -189,9 +190,10 @@ defmodule ExVirt.RPC.Remote.Generator do
     Map.new(procedures, fn {name, procedure} ->
       {name,
        procedure
-       |> Map.drop([:args, :ret, :args_spec, :ret_spec])
+       |> Map.drop([:args, :ret, :msg, :args_spec, :ret_spec, :msg_spec])
        |> Map.put(:args?, procedure.args != nil)
-       |> Map.put(:ret?, procedure.ret != nil)}
+       |> Map.put(:ret?, procedure.ret != nil)
+       |> Map.put(:msg?, procedure.msg != nil)}
     end)
   end
 
@@ -444,14 +446,21 @@ defmodule ExVirt.RPC.Remote.Generator do
     args = :"remote_#{base}_args"
     ret = :"remote_#{base}_ret"
 
+    # The payload of an event, which the daemon sends on its own rather than in
+    # answer to a call. No procedure declares one beside arguments or a return
+    # value, so the three never meet.
+    msg = :"remote_#{base}_msg"
+
     {name,
      %{
        constant: constant,
        number: number,
        args: payload_constructor(args, description, index, shared),
        ret: payload_constructor(ret, description, index, shared),
+       msg: payload_constructor(msg, description, index, shared),
        args_spec: payload_spec(args, index, named),
        ret_spec: payload_spec(ret, index, named),
+       msg_spec: payload_spec(msg, index, named),
        stream: stream(annotation),
        generate: Keyword.get(annotation, :generate),
        group: group(name)

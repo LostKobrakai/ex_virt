@@ -101,8 +101,11 @@ defmodule ExVirt.RPC.RemoteTest do
   end
 
   describe "procedures/0" do
-    test "lists every procedure of the description" do
-      assert length(Remote.procedures()) == 456
+    test "lists the procedures, leaving the events out" do
+      assert length(Remote.procedures()) == 401
+      assert length(Remote.events()) == 55
+      assert :domain_get_xml_desc in Remote.procedures()
+      refute :domain_event_lifecycle in Remote.procedures()
     end
 
     test "gives each procedure a module with the same three functions" do
@@ -131,16 +134,23 @@ defmodule ExVirt.RPC.RemoteTest do
 
     test "names every module after the group of its procedure" do
       assert Remote.fetch_module(:domain_get_xml_desc) == {:ok, Remote.Domain.GetXmlDesc}
-      assert Remote.fetch_module(:domain_event_block_job) == {:ok, Remote.DomainEvents.BlockJob}
       assert Remote.fetch_module(:storage_vol_get_info) == {:ok, Remote.StorageVolumes.GetInfo}
       assert Remote.fetch_module(:nope) == :error
+    end
+
+    test "keeps the events out of fetch_module/1, which names procedures" do
+      assert Remote.fetch_event_module(:domain_event_block_job) ==
+               {:ok, Remote.DomainEvents.BlockJob}
+
+      assert Remote.fetch_module(:domain_event_block_job) == :error
+      assert Remote.fetch_event_module(:domain_get_xml_desc) == :error
     end
 
     test "counts the procedures that declare no arguments" do
       without_args =
         Enum.filter(Remote.procedures(), &match?({:ok, %{args?: false}}, Remote.fetch(&1)))
 
-      assert length(without_args) == 83
+      assert length(without_args) == 28
     end
 
     test "encodes a request and decodes a response for every procedure" do
@@ -160,6 +170,85 @@ defmodule ExVirt.RPC.RemoteTest do
       assert Remote.procedure?(Remote.Domain.GetXmlDesc)
       refute Remote.procedure?(Remote)
       refute Remote.procedure?(String)
+    end
+
+    test "does not hold for an event, which nothing calls" do
+      refute Remote.procedure?(Remote.DomainEvents.CallbackLifecycle)
+    end
+  end
+
+  describe "events" do
+    # callbackID, then the nested message: a domain reference, the event and
+    # its detail.
+    @lifecycle <<7::32>> <>
+                 <<4::32>> <>
+                 "test" <>
+                 <<1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16>> <>
+                 <<1::32>> <> <<2::32>> <> <<0::32>>
+
+    test "decode their payload" do
+      assert {:ok, decoded, <<>>} = Remote.DomainEvents.CallbackLifecycle.decode(@lifecycle)
+
+      assert decoded.callbackID == 7
+      assert decoded.msg.dom.name == "test"
+      assert decoded.msg.event == 2
+      assert ExVirt.Constants.DomainEventType.member(decoded.msg.event) == :started
+    end
+
+    test "carry only the two functions of an event" do
+      module = Remote.DomainEvents.CallbackLifecycle
+      Code.ensure_loaded!(module)
+
+      assert function_exported?(module, :proc, 0)
+      assert function_exported?(module, :decode, 1)
+      refute function_exported?(module, :req, 1)
+      refute function_exported?(module, :resp, 1)
+    end
+
+    test "give every event a module implementing ExVirt.RPC.Event" do
+      broken =
+        for name <- Remote.events(),
+            {:ok, module} = Remote.fetch_event_module(name),
+            Code.ensure_loaded!(module),
+            behaviours = module.__info__(:attributes)[:behaviour] || [],
+            ExVirt.RPC.Event not in behaviours,
+            do: name
+
+      assert broken == []
+    end
+
+    test "decode every event payload from an empty binary without raising" do
+      broken =
+        for name <- Remote.events(),
+            {:ok, module} = Remote.fetch_event_module(name),
+            not match?({:error, <<>>}, module.decode(<<>>)),
+            do: {name, module.decode(<<>>)}
+
+      assert broken == []
+    end
+  end
+
+  describe "decode_event/2" do
+    test "resolves a number to its module and decodes" do
+      number = Remote.DomainEvents.CallbackLifecycle.proc()
+
+      assert {:ok, Remote.DomainEvents.CallbackLifecycle, decoded} =
+               Remote.decode_event(number, @lifecycle)
+
+      assert decoded.callbackID == 7
+    end
+
+    test "reports a number that carries no event" do
+      number = Remote.Domain.GetXmlDesc.proc()
+
+      assert Remote.decode_event(number, <<>>) == {:error, {:unknown_event, number}}
+      assert Remote.decode_event(99_999, <<>>) == {:error, {:unknown_event, 99_999}}
+    end
+
+    test "reports a payload that does not fit the event" do
+      number = Remote.DomainEvents.CallbackLifecycle.proc()
+
+      assert Remote.decode_event(number, <<1, 2>>) == {:error, :malformed_event}
     end
   end
 
