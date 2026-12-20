@@ -2,7 +2,6 @@ defmodule NervesQemuTest do
   use ExUnit.Case
 
   alias ExVirt.Domain
-  alias ExVirt.Nerves.MAC
   alias ExVirt.RPC.Stream
 
   @vmnet_socket "/opt/homebrew/var/run/socket_vmnet"
@@ -145,70 +144,16 @@ defmodule NervesQemuTest do
   end
 
   defp domain_xml(name, disk, opts) do
-    {interface, net_args} = network(Keyword.fetch!(opts, :interface))
-    accelerator = ExVirt.accelerator("aarch64")
-    emulator = ExVirt.emulator!("aarch64")
-
-    """
-    <domain type='#{accelerator}' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
-      <name>#{escape(name)}</name>
-      <memory unit='MiB'>256</memory>
-      <vcpu>1</vcpu>
-      <os>
-        <type arch='aarch64' machine='virt'>hvm</type>
-        <kernel>#{escape(little_loader())}</kernel>
-      </os>
-      <cpu mode='host-passthrough'/>
-      <features>
-        <gic version='3'/>
-      </features>
-      <devices>
-        <emulator>#{escape(emulator)}</emulator>
-        <serial type='pty'>
-          <target port='0'/>
-        </serial>
-    #{interface}
-      </devices>
-      <qemu:commandline>
-    #{qemu_args(net_args ++ disk_args(disk))}
-      </qemu:commandline>
-    </domain>
-    """
+    ExVirt.Nerves.domain_xml(
+      name: name,
+      disk: disk,
+      system: path("system"),
+      interface: interface(Keyword.fetch!(opts, :interface))
+    )
   end
 
-  # Returns the devices fragment and the QEMU arguments for a network backend.
-  #
-  # `:user` is QEMU's own stack. It reaches the internet and nothing else, so a
-  # guest on it is alone.
-  #
-  # `:socket_vmnet` reaches a real routable network. A daemon running as root
-  # holds the vmnet interface and hands frames to unprivileged QEMU over a unix
-  # socket. macOS bootpd serves DHCP on that segment, the host sits on the
-  # gateway address, and the host can address a guest back. libvirt has an
-  # element for the first backend but none for a unix socket netdev, which is
-  # why one returns a fragment and the other returns arguments.
-  defp network(:user) do
-    {"""
-     <interface type='user'>
-       <mac address='#{MAC.next()}'/>
-       <model type='virtio'/>
-     </interface>
-     """, []}
-  end
-
-  defp network(:socket_vmnet) do
-    {"",
-     [
-       "-netdev",
-       "stream,id=net0,addr.type=unix,addr.path=#{@vmnet_socket}",
-       "-device",
-       "virtio-net-pci,netdev=net0,mac=#{MAC.next()}"
-     ]}
-  end
-
-  # The loader of the Nerves system the firmware was built against, which boots
-  # it from the disk.
-  defp little_loader, do: Path.join(path("system"), "images/little_loader.elf")
+  defp interface(:user), do: :user
+  defp interface(:socket_vmnet), do: {:socket_vmnet, @vmnet_socket}
 
   defp path(key) do
     :nerves_qemu
@@ -219,33 +164,6 @@ defmodule NervesQemuTest do
   # little_loader only probes the first virtio-mmio slot, and QEMU presents that
   # transport as legacy unless told otherwise. libvirt can place a disk on mmio
   # but cannot pin the slot or set a QEMU global, so the disk stays here.
-  defp disk_args(disk) do
-    [
-      "-global",
-      "virtio-mmio.force-legacy=false",
-      "-drive",
-      "if=none,file=#{disk},format=qcow2,id=vdisk",
-      "-device",
-      "virtio-blk-device,drive=vdisk,bus=virtio-mmio-bus.0"
-    ]
-  end
-
-  defp qemu_args(args) do
-    Enum.map_join(args, "\n", fn arg -> "    <qemu:arg value='#{escape(arg)}'/>" end)
-  end
-
-  # A path reaches the XML from a directory ExUnit names after the test, so
-  # it carries whatever the test is called. An apostrophe in one would end an
-  # attribute early.
-  defp escape(value) do
-    value
-    |> to_string()
-    |> String.replace("&", "&amp;")
-    |> String.replace("<", "&lt;")
-    |> String.replace(">", "&gt;")
-    |> String.replace("'", "&apos;")
-    |> String.replace("\"", "&quot;")
-  end
 
   defp host_udp_send(address, port, payload) do
     # The receiver opens its socket from another process, so give it a moment.

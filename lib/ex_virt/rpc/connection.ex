@@ -480,7 +480,9 @@ defmodule ExVirt.RPC.Connection do
         {forget_unless_continuing(data, message), []}
 
       :error ->
-        Logger.warning("dropped a stream packet for serial #{message.serial}")
+        # Ordinary at the end of a stream: a daemon has packets in flight when
+        # its reader abandons one, and they arrive after the route is gone.
+        Logger.debug("dropped a stream packet for serial #{message.serial}")
         {data, []}
     end
   end

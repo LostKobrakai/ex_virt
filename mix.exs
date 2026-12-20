@@ -105,6 +105,7 @@ defmodule ExVirt.MixProject do
     [
       {:nerves, "~> 2.0-dev", runtime: false},
       {:nimble_parsec, "~> 1.4", runtime: false},
+      {:xml_builder, "~> 2.4"},
       {:peer_bridge, github: "fhunleth/peer_bridge", runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test]},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false, warn_if_outdated: true}
