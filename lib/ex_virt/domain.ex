@@ -79,6 +79,8 @@ defmodule ExVirt.Domain do
 
   @live [:running, :paused, :shutdown, :pmsuspended]
 
+  @pty_path "/domain/devices/serial[@type='pty']/source/@path"
+
   @doc """
   Creates a guest from `:xml` and follows it.
 
@@ -200,6 +202,28 @@ defmodule ExVirt.Domain do
       {:ok, stream}
     else
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  The host path of the pty the guest's serial port is on.
+
+  libvirt allocates the pty as the guest starts, so it appears in the live
+  XML and an inactive guest has none: that answers `{:error, :no_pty}`.
+
+  Whatever opens the path talks to the guest outside libvirt, which is what
+  a program expecting a device file needs. `console/2` carries the same
+  bytes over the connection instead.
+  """
+  @spec console_pty(:gen_statem.server_ref()) :: {:ok, String.t()} | {:error, term()}
+  def console_pty(domain) do
+    with {:ok, xml} <- xml(domain) do
+      {document, _rest} = :xmerl_scan.string(String.to_charlist(xml))
+
+      case :xmerl_xpath.string(~c"string(#{@pty_path})", document) do
+        {:xmlObj, :string, []} -> {:error, :no_pty}
+        {:xmlObj, :string, path} -> {:ok, List.to_string(path)}
+      end
     end
   end
 

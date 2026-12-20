@@ -23,25 +23,28 @@ defmodule ExVirt.Nerves do
   end
 
   @doc """
-  Attaches to the node a Nerves guest runs on `pty`.
+  Attaches to the node a Nerves guest runs on.
 
   PeerBridge frames the console on both sides, so the guest's own BEAM is the
   peer node. It is reached over that console rather than over distribution, and
   so it has no name: `:peer.start/1` reports `:nonode@nohost` for it, which this
   drops.
   """
-  def start_peer(pty, opts \\ []) do
-    bridge = Path.join(Application.app_dir(:peer_bridge), "priv/peer_bridge")
+  @spec start_peer(:gen_statem.server_ref(), keyword() | map()) :: {:ok, pid()} | {:error, term()}
+  def start_peer(domain, opts \\ []) do
+    with {:ok, pty} <- ExVirt.Domain.console_pty(domain) do
+      bridge = Path.join(Application.app_dir(:peer_bridge), "priv/peer_bridge")
 
-    opts
-    |> Enum.into(%{
-      connection: :standard_io,
-      exec: {String.to_charlist(bridge), [~c"--raw-to-link", ~c"-d", String.to_charlist(pty)]}
-    })
-    |> :peer.start()
-    |> case do
-      {:ok, pid, _nonode} -> {:ok, pid}
-      other -> other
+      opts
+      |> Enum.into(%{
+        connection: :standard_io,
+        exec: {String.to_charlist(bridge), [~c"--raw-to-link", ~c"-d", String.to_charlist(pty)]}
+      })
+      |> :peer.start()
+      |> case do
+        {:ok, pid, _nonode} -> {:ok, pid}
+        other -> other
+      end
     end
   end
 

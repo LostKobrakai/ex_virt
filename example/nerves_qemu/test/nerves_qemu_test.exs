@@ -1,27 +1,21 @@
 defmodule NervesQemuTest do
-  use ExUnit.Case
+  use NervesQemu.VmCase, async: true
 
   alias ExVirt.Domain
   alias ExVirt.RPC.Stream
 
-  @vmnet_socket "/opt/homebrew/var/run/socket_vmnet"
-
   describe "one" do
     setup context do
-      disk = create_img(context.tmp_dir)
-      vm = start_domain("exvirt-peer", disk, interface: :user)
-
-      %{vm: vm}
+      %{vm: start_vm(context, "exvirt-peer", interface: :user)}
     end
 
-    @tag tmp_dir: true
     test "peer vm", %{vm: vm} do
       # The state comes from a lifecycle event the daemon sent, so this is the
       # event path working against a real hypervisor rather than the test
       # driver.
       assert Domain.state(vm) == :running
 
-      {:ok, pid} = ExVirt.Nerves.start_peer(pty(vm), wait_boot: 30_000)
+      {:ok, pid} = ExVirt.Nerves.start_peer(vm, wait_boot: 30_000)
 
       assert %{} = :peer.call(pid, Nerves.Runtime.KV, :get_all, [])
     end
@@ -29,14 +23,10 @@ defmodule NervesQemuTest do
 
   describe "console" do
     setup context do
-      disk = create_img(context.tmp_dir)
       # No peer attached: `peer_bridge` would be holding the same console.
-      vm = start_domain("exvirt-console", disk, interface: :user)
-
-      %{vm: vm}
+      %{vm: start_vm(context, "exvirt-console", interface: :user)}
     end
 
-    @tag tmp_dir: true
     test "carries the guest's bytes over the connection", %{vm: vm} do
       assert {:ok, console} = Domain.console(vm)
       assert is_integer(Stream.serial(console))
@@ -57,25 +47,21 @@ defmodule NervesQemuTest do
 
   describe "vmnet" do
     setup context do
-      unless File.exists?(@vmnet_socket) do
-        raise "socket_vmnet is not running. Start it with `sudo brew services start socket_vmnet`."
-      end
+      require_vmnet!()
 
       vms =
         for i <- 1..2 do
-          disk = create_img(Path.join(context.tmp_dir, "guest#{i}"))
-          start_domain("exvirt-vmnet-#{i}", disk, interface: :socket_vmnet)
+          start_vm(context, "exvirt-vmnet-#{i}", interface: :socket_vmnet)
         end
 
       %{vms: vms}
     end
 
-    @tag tmp_dir: true
     test "guests take dhcp and answer the host", %{vms: vms} do
       [one, two] =
         for vm <- vms do
           assert Domain.state(vm) == :running
-          {:ok, pid} = ExVirt.Nerves.start_peer(pty(vm), wait_boot: 30_000)
+          {:ok, pid} = ExVirt.Nerves.start_peer(vm, wait_boot: 30_000)
           pid
         end
 
@@ -101,70 +87,6 @@ defmodule NervesQemuTest do
   # costs a couple of hundred kilobytes and no time worth measuring however
   # large the firmware is. Writes stay in the overlay, so guests sharing the
   # base cannot reach each other's.
-  defp create_img(root) do
-    File.mkdir_p!(root)
-
-    base = Application.fetch_env!(:nerves_qemu, :base_disk)
-    disk_path = Path.join(root, "disk.qcow2")
-
-    {output, status} =
-      System.cmd("qemu-img", ["create", "-f", "qcow2", "-F", "raw", "-b", base, disk_path],
-        stderr_to_stdout: true
-      )
-
-    if status != 0, do: raise("qemu-img failed: #{output}")
-
-    disk_path
-  end
-
-  # One process and one connection per guest, which is also what destroys it:
-  # the default flags carry `:start_autodestroy`, so a guest cannot outlive
-  # the test that started it.
-  defp start_domain(name, disk, opts) do
-    daemon = ExVirt.fetch_test_daemon!()
-
-    {:ok, vm} =
-      Domain.start_link(
-        socket: daemon.socket,
-        uri: "qemu:///session",
-        xml: domain_xml(name, disk, opts),
-        connection: [handshake_timeout: 10_000]
-      )
-
-    vm
-  end
-
-  # libvirt allocates the console pty as the guest starts, so it appears in
-  # the live XML rather than in what the domain was created from.
-  defp pty(vm) do
-    {:ok, xml} = Domain.xml(vm)
-
-    [_all, pty] = Regex.run(~r{<serial type='pty'>.*?<source path='([^']+)'}s, xml)
-    pty
-  end
-
-  defp domain_xml(name, disk, opts) do
-    ExVirt.Nerves.domain_xml(
-      name: name,
-      disk: disk,
-      system: path("system"),
-      interface: interface(Keyword.fetch!(opts, :interface))
-    )
-  end
-
-  defp interface(:user), do: :user
-  defp interface(:socket_vmnet), do: {:socket_vmnet, @vmnet_socket}
-
-  defp path(key) do
-    :nerves_qemu
-    |> Application.fetch_env!(:paths)
-    |> Map.fetch!(key)
-  end
-
-  # little_loader only probes the first virtio-mmio slot, and QEMU presents that
-  # transport as legacy unless told otherwise. libvirt can place a disk on mmio
-  # but cannot pin the slot or set a QEMU global, so the disk stays here.
-
   defp host_udp_send(address, port, payload) do
     # The receiver opens its socket from another process, so give it a moment.
     Process.sleep(1_000)

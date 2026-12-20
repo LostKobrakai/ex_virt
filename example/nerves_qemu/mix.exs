@@ -12,6 +12,7 @@ defmodule NervesQemu.MixProject do
       elixir: "~> 1.20",
       archives: [nerves_bootstrap: "~> 1.17"],
       listeners: listeners(Mix.target(), Mix.env()),
+      elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       releases: releases()
@@ -26,6 +27,9 @@ defmodule NervesQemu.MixProject do
     ]
   end
 
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_env), do: ["lib"]
+
   def cli do
     [preferred_targets: [run: :host, test: :host]]
   end
@@ -38,6 +42,7 @@ defmodule NervesQemu.MixProject do
       {:logger_backends, "~> 1.0"},
       {:ring_logger, "~> 0.11.0"},
       {:toolshed, "~> 0.5.0"},
+      {:libcluster, "~> 3.6"},
       {:ex_virt, path: "../../", only: [:dev, :test, :peer], runtime: false},
 
       # Lets a host node drive this one with `:peer` over the console tty.

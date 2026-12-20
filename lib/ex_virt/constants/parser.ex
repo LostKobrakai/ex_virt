@@ -50,8 +50,11 @@ defmodule ExVirt.Constants.Parser do
     prefix = keys |> Enum.reduce(&common/2) |> shorten(keys)
 
     Enum.map(Enum.zip(entries, keys), fn {{_key, value}, parts} ->
-      {parts |> Enum.drop(length(prefix)) |> Enum.join("_") |> String.downcase() |> String.to_atom(),
-       value}
+      {parts
+       |> Enum.drop(length(prefix))
+       |> Enum.join("_")
+       |> String.downcase()
+       |> String.to_atom(), value}
     end)
   end
 
