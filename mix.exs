@@ -49,6 +49,7 @@ defmodule ExVirt.MixProject do
       groups_for_modules:
         [
           Daemon: [ExVirt.Daemon],
+          Domain: [ExVirt.Domain],
           # Listed one by one so the generated procedures do not land here. A
           # regular expression over the namespace would take all 456 of them.
           RPC: [
