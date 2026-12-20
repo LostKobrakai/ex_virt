@@ -101,6 +101,7 @@ defmodule ExVirt.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
+      {:nerves, "~> 2.0-dev", runtime: false},
       {:nimble_parsec, "~> 1.4", runtime: false},
       {:peer_bridge, github: "fhunleth/peer_bridge", runtime: false},
       {:stream_data, "~> 1.4", only: [:dev, :test]},

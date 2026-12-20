@@ -75,13 +75,10 @@ defmodule NervesQemuTest do
   defp create_img(root) do
     File.mkdir_p!(root)
 
-    # Built by test_helper.exs, which sets both of these. This runs on the host,
-    # so Mix.Project.build_path/0 here would name the host build instead.
-    fw_path = "_build/qemu_aarch64_peer/nerves/images/nerves_qemu.fw"
     disk_path = Path.join(root, "virtual-disk.img")
 
     {_, 0} =
-      System.cmd("fwup", ["-a", "-i", fw_path, "-d", disk_path, "-t", "complete"])
+      System.cmd("fwup", ["-a", "-i", path("firmware"), "-d", disk_path, "-t", "complete"])
 
     disk_path
   end
@@ -122,20 +119,20 @@ defmodule NervesQemuTest do
     {interface, net_args} = network(Keyword.fetch!(opts, :interface))
 
     """
-    <domain type='hvf' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
+    <domain type='#{domain_type()}' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
       <name>#{name}</name>
       <memory unit='MiB'>256</memory>
       <vcpu>1</vcpu>
       <os>
         <type arch='aarch64' machine='virt'>hvm</type>
-        <kernel>#{Path.expand("~/.nerves/artifacts/nerves_system_qemu_aarch64-0.5.5/images/little_loader.elf")}</kernel>
+        <kernel>#{little_loader()}</kernel>
       </os>
       <cpu mode='host-passthrough'/>
       <features>
         <gic version='3'/>
       </features>
       <devices>
-        <emulator>/opt/homebrew/bin/qemu-system-aarch64</emulator>
+        <emulator>#{emulator()}</emulator>
         <serial type='pty'>
           <target port='0'/>
         </serial>
@@ -176,6 +173,31 @@ defmodule NervesQemuTest do
        "-device",
        "virtio-net-pci,netdev=net0,mac=#{MAC.next()}"
      ]}
+  end
+
+  # The loader of the Nerves system the firmware was built against, which boots
+  # it from the disk.
+  defp little_loader, do: Path.join(path("system"), "images/little_loader.elf")
+
+  defp path(key) do
+    :nerves_qemu
+    |> Application.fetch_env!(:paths)
+    |> Map.fetch!(key)
+  end
+
+  # The guest is aarch64, so a host of another architecture has nothing to
+  # accelerate it with and libvirt runs it under emulation instead.
+  defp domain_type do
+    case {:os.type(), to_string(:erlang.system_info(:system_architecture))} do
+      {{:unix, :darwin}, "aarch64" <> _} -> "hvf"
+      {{:unix, :linux}, "aarch64" <> _} -> "kvm"
+      {_os, _architecture} -> "qemu"
+    end
+  end
+
+  defp emulator do
+    System.find_executable("qemu-system-aarch64") ||
+      raise "qemu-system-aarch64 is not on PATH. Install qemu."
   end
 
   # little_loader only probes the first virtio-mmio slot, and QEMU presents that

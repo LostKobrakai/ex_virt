@@ -1,10 +1,11 @@
 Mix.shell().info("Preparing test VM")
 
-{_, 0} =
-  System.cmd("mix", ["firmware"],
-    env: [{"MIX_TARGET", "qemu_aarch64"}, {"MIX_ENV", "peer"}],
-    into: IO.stream()
-  )
+target = [{"MIX_TARGET", "qemu_aarch64"}, {"MIX_ENV", "peer"}]
+
+{_, 0} = System.cmd("mix", ["firmware"], env: target, into: IO.stream())
+{output, 0} = System.cmd("mix", ["ex_virt.nerves"], env: target)
+
+Application.put_env(:nerves_qemu, :paths, JSON.decode!(output))
 
 daemon = "tmp/libvirtd" |> Path.expand() |> ExVirt.Daemon.start!()
 ExVirt.put_test_daemon(daemon)

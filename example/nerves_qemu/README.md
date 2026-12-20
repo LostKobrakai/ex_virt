@@ -5,8 +5,14 @@ with Erlang's `:peer`. The test suite is the point of the project: it starts
 guests through libvirt, waits for each one to answer, and runs code inside
 them.
 
-The domain XML names `hvf` and `/opt/homebrew/bin/qemu-system-aarch64`, so as
-written this runs on an Apple silicon Mac with Homebrew.
+The domain XML picks its accelerator and its emulator at run time: `hvf` on an
+Apple silicon Mac, `kvm` on an aarch64 Linux host, and plain emulation
+anywhere else, with the binary coming from `PATH`. The guest is aarch64, so a
+host of another architecture has nothing to accelerate it with and runs it
+slowly rather than not at all.
+
+The `vmnet` test is the exception. It rests on an Apple framework, so it only
+runs on macOS.
 
 ## Running it
 
