@@ -98,13 +98,22 @@ defmodule NervesQemuTest do
     end
   end
 
+  # A copy-on-write overlay of the image test_helper.exs wrote, so a guest
+  # costs a couple of hundred kilobytes and no time worth measuring however
+  # large the firmware is. Writes stay in the overlay, so guests sharing the
+  # base cannot reach each other's.
   defp create_img(root) do
     File.mkdir_p!(root)
 
-    disk_path = Path.join(root, "virtual-disk.img")
+    base = Application.fetch_env!(:nerves_qemu, :base_disk)
+    disk_path = Path.join(root, "disk.qcow2")
 
-    {_, 0} =
-      System.cmd("fwup", ["-a", "-i", path("firmware"), "-d", disk_path, "-t", "complete"])
+    {output, status} =
+      System.cmd("qemu-img", ["create", "-f", "qcow2", "-F", "raw", "-b", base, disk_path],
+        stderr_to_stdout: true
+      )
+
+    if status != 0, do: raise("qemu-img failed: #{output}")
 
     disk_path
   end
@@ -215,7 +224,7 @@ defmodule NervesQemuTest do
       "-global",
       "virtio-mmio.force-legacy=false",
       "-drive",
-      "if=none,file=#{disk},format=raw,id=vdisk",
+      "if=none,file=#{disk},format=qcow2,id=vdisk",
       "-device",
       "virtio-blk-device,drive=vdisk,bus=virtio-mmio-bus.0"
     ]
