@@ -62,6 +62,15 @@ defmodule ExVirt.RPC.Message do
   def remote_program, do: @remote_program
 
   @doc """
+  The most bytes one message's payload holds.
+
+  A caller with more than this to send cuts it into several messages, which
+  is what a stream does.
+  """
+  @spec payload_max() :: pos_integer()
+  def payload_max, do: @payload_max
+
+  @doc """
   Encodes a message, length field and all.
   """
   @spec encode(t()) :: {:ok, iodata()} | {:error, term()}

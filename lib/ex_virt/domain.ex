@@ -70,9 +70,10 @@ defmodule ExVirt.Domain do
   alias ExVirt.Constants.DomainState
   alias ExVirt.RPC.Connection
   alias ExVirt.RPC.Remote
+  alias ExVirt.RPC.Stream
 
   @enforce_keys [:connection]
-  defstruct [:connection, :domain, :xml, :flags, :call_timeout]
+  defstruct [:connection, :domain, :xml, :flags, :call_timeout, :opened_with]
 
   @opaque t :: %__MODULE__{}
 
@@ -164,6 +165,45 @@ defmodule ExVirt.Domain do
   def reboot(domain), do: :gen_statem.call(domain, :reboot)
 
   @doc """
+  Opens the guest's console as an `ExVirt.RPC.Stream`.
+
+  The stream gets a connection of its own rather than this guest's, and both
+  are linked to the caller. That matters: the guest's connection carries
+  `:start_autodestroy`, so a console reader falling behind, or failing,
+  would otherwise take the guest with it. Closing the stream closes its
+  connection too.
+
+  ## Options
+
+  Anything `ExVirt.RPC.Stream.open/4` takes, plus:
+
+    * `:device` - which console, where the guest has several. Defaults to
+      the first.
+
+  """
+  @spec console(:gen_statem.server_ref(), keyword()) :: {:ok, pid()} | {:error, term()}
+  def console(domain, opts \\ []) do
+    {opened_with, dom} = :gen_statem.call(domain, :console_settings)
+    {device, opts} = Keyword.pop(opts, :device)
+
+    connection_opts =
+      opened_with
+      |> Keyword.take([:socket, :uri])
+      |> Keyword.merge(Keyword.get(opened_with, :connection, []))
+
+    # Started here rather than inside the guest's process, so the links are
+    # the caller's and nothing reaches back to the guest.
+    with {:ok, connection} <- Connection.start_link(connection_opts),
+         opts = Keyword.put(opts, :owns_connection, true),
+         args = %{dom: dom, dev_name: device, flags: 0},
+         {:ok, stream} <- Stream.open(connection, Remote.Domain.OpenConsole, args, opts) do
+      {:ok, stream}
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
   Stops the guest at once, without asking it.
   """
   @spec destroy(:gen_statem.server_ref()) :: :ok | {:error, term()}
@@ -187,6 +227,7 @@ defmodule ExVirt.Domain do
 
     data = %__MODULE__{
       connection: connection,
+      opened_with: Keyword.take(opts, [:socket, :uri, :connection]),
       xml: Keyword.fetch!(opts, :xml),
       flags: Keyword.get(opts, :flags, [:start_autodestroy]),
       call_timeout: Keyword.get(opts, :call_timeout, 10_000)
@@ -221,7 +262,11 @@ defmodule ExVirt.Domain do
     @doc false
     def unquote(state)(:enter, _old, _data), do: :keep_state_and_data
 
-    def unquote(state)(:info, {:ex_virt_event, Remote.DomainEvents.CallbackLifecycle, event}, data) do
+    def unquote(state)(
+          :info,
+          {:ex_virt_event, Remote.DomainEvents.CallbackLifecycle, event},
+          data
+        ) do
       lifecycle(unquote(state), event, data)
     end
 
@@ -248,6 +293,7 @@ defmodule ExVirt.Domain do
   defp answer(state, request, data) do
     case request do
       :state -> {:reply, state}
+      :console_settings -> {:reply, {data.opened_with, data.domain}}
       :domain -> {:reply, data.domain}
       :connection -> {:reply, data.connection}
       {:xml, flags} -> live(state, fn -> get_xml(data, flags) end)
@@ -266,7 +312,12 @@ defmodule ExVirt.Domain do
   defp live(state, fun), do: only(state, @live, fun)
 
   defp run(data, procedure, args) do
-    case Connection.call(data.connection, procedure, Map.put(args, :dom, data.domain), data.call_timeout) do
+    case Connection.call(
+           data.connection,
+           procedure,
+           Map.put(args, :dom, data.domain),
+           data.call_timeout
+         ) do
       {:ok, _value} -> :ok
       {:error, reason} -> {:error, reason}
     end
@@ -300,7 +351,12 @@ defmodule ExVirt.Domain do
       dom: data.domain
     }
 
-    case Connection.call(data.connection, Remote.Connect.DomainEventCallbackRegisterAny, args, data.call_timeout) do
+    case Connection.call(
+           data.connection,
+           Remote.Connect.DomainEventCallbackRegisterAny,
+           args,
+           data.call_timeout
+         ) do
       {:ok, _} -> :ok
       {:error, reason} -> {:error, reason}
     end

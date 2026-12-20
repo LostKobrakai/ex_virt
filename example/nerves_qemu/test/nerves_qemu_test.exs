@@ -3,6 +3,7 @@ defmodule NervesQemuTest do
 
   alias ExVirt.Domain
   alias ExVirt.Nerves.MAC
+  alias ExVirt.RPC.Stream
 
   @vmnet_socket "/opt/homebrew/var/run/socket_vmnet"
 
@@ -24,6 +25,34 @@ defmodule NervesQemuTest do
       {:ok, pid} = ExVirt.Nerves.start_peer(pty(vm), wait_boot: 30_000)
 
       assert %{} = :peer.call(pid, Nerves.Runtime.KV, :get_all, [])
+    end
+  end
+
+  describe "console" do
+    setup context do
+      disk = create_img(context.tmp_dir)
+      # No peer attached: `peer_bridge` would be holding the same console.
+      vm = start_domain("exvirt-console", disk, interface: :user)
+
+      %{vm: vm}
+    end
+
+    @tag tmp_dir: true
+    test "carries the guest's bytes over the connection", %{vm: vm} do
+      assert {:ok, console} = Domain.console(vm)
+      assert is_integer(Stream.serial(console))
+
+      # The guest boots into peer_bridge, whose console is a framed channel
+      # rather than a terminal, so these are its bytes and not a prompt.
+      assert {:ok, bytes} = Stream.recv(console, 30_000)
+      assert byte_size(bytes) > 0
+
+      assert :ok = Stream.send(console, "\n")
+
+      # Closing the console leaves the guest alone, which is the whole reason
+      # it runs on a connection of its own.
+      :ok = Stream.close(console)
+      assert Domain.state(vm) == :running
     end
   end
 
@@ -113,19 +142,19 @@ defmodule NervesQemuTest do
 
     """
     <domain type='#{accelerator}' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
-      <name>#{name}</name>
+      <name>#{escape(name)}</name>
       <memory unit='MiB'>256</memory>
       <vcpu>1</vcpu>
       <os>
         <type arch='aarch64' machine='virt'>hvm</type>
-        <kernel>#{little_loader()}</kernel>
+        <kernel>#{escape(little_loader())}</kernel>
       </os>
       <cpu mode='host-passthrough'/>
       <features>
         <gic version='3'/>
       </features>
       <devices>
-        <emulator>#{emulator}</emulator>
+        <emulator>#{escape(emulator)}</emulator>
         <serial type='pty'>
           <target port='0'/>
         </serial>
@@ -193,7 +222,20 @@ defmodule NervesQemuTest do
   end
 
   defp qemu_args(args) do
-    Enum.map_join(args, "\n", fn arg -> "    <qemu:arg value='#{arg}'/>" end)
+    Enum.map_join(args, "\n", fn arg -> "    <qemu:arg value='#{escape(arg)}'/>" end)
+  end
+
+  # A path reaches the XML from a directory ExUnit names after the test, so
+  # it carries whatever the test is called. An apostrophe in one would end an
+  # attribute early.
+  defp escape(value) do
+    value
+    |> to_string()
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+    |> String.replace("'", "&apos;")
+    |> String.replace("\"", "&quot;")
   end
 
   defp host_udp_send(address, port, payload) do

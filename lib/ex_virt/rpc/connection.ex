@@ -60,9 +60,11 @@ defmodule ExVirt.RPC.Connection do
     :keepalive_timeout,
     :call_timeout,
     keepalive?: false,
+    reading?: true,
     buffer: <<>>,
     serial: 1,
-    pending: %{}
+    pending: %{},
+    streams: %{}
   ]
 
   @doc """
@@ -120,6 +122,62 @@ defmodule ExVirt.RPC.Connection do
   @spec close(:gen_statem.server_ref()) :: :ok
   def close(connection), do: :gen_statem.stop(connection, :normal, :infinity)
 
+  @doc """
+  Calls a procedure that opens a stream, and routes the stream to `owner`.
+
+  Returns the serial the daemon labels the stream with. Every packet of it
+  reaches `owner` as `{:stream, serial, status, payload}`, where the status
+  is `:VIR_NET_CONTINUE` for data, `:VIR_NET_OK` for the end, and
+  `:VIR_NET_ERROR` for a failure the daemon reports.
+
+  `ExVirt.RPC.Stream` wraps this. Reach for it rather than this.
+  """
+  @spec open_stream(:gen_statem.server_ref(), module(), map(), pid(), timeout()) ::
+          {:ok, integer()} | {:error, term()}
+  def open_stream(connection, procedure, args, owner \\ self(), timeout \\ 5_000) do
+    :gen_statem.call(connection, {:open_stream, procedure, args, owner}, timeout)
+  end
+
+  @doc """
+  Sends bytes on an open stream.
+  """
+  @spec send_stream(:gen_statem.server_ref(), integer(), binary()) :: :ok | {:error, term()}
+  def send_stream(connection, serial, bytes) do
+    :gen_statem.call(connection, {:stream, serial, :VIR_NET_CONTINUE, bytes})
+  end
+
+  @doc """
+  Tells the daemon this side of the stream is finished.
+  """
+  @spec finish_stream(:gen_statem.server_ref(), integer()) :: :ok | {:error, term()}
+  def finish_stream(connection, serial) do
+    :gen_statem.call(connection, {:stream, serial, :VIR_NET_OK, <<>>})
+  end
+
+  @doc """
+  Abandons a stream. The daemon reads an empty error packet as an abort.
+  """
+  @spec abort_stream(:gen_statem.server_ref(), integer()) :: :ok | {:error, term()}
+  def abort_stream(connection, serial) do
+    :gen_statem.call(connection, {:stream, serial, :VIR_NET_ERROR, <<>>})
+  end
+
+  @doc """
+  Stops reading the socket, so the daemon stops being able to send.
+
+  A stream whose reader has fallen behind calls this, and `resume_reads/1`
+  once it has caught up. Only safe on a connection carrying nothing else:
+  the socket is shared, so a paused connection answers no calls either.
+  """
+  @spec pause_reads(:gen_statem.server_ref()) :: :ok
+  def pause_reads(connection), do: :gen_statem.call(connection, :pause_reads)
+
+  @doc """
+  Reads the socket again after `pause_reads/1`.
+  """
+  @spec resume_reads(:gen_statem.server_ref()) :: :ok
+  def resume_reads(connection), do: :gen_statem.call(connection, :resume_reads)
+
   @impl true
   def callback_mode, do: [:state_functions, :state_enter]
 
@@ -168,8 +226,9 @@ defmodule ExVirt.RPC.Connection do
 
   def opening(:state_timeout, :handshake, _data), do: {:stop, :handshake_timeout}
 
-  # A call that arrives before the URI is open waits for it rather than failing.
-  def opening({:call, _from}, {:call, _procedure, _args}, _data) do
+  # Anything that arrives before the URI is open waits for it rather than
+  # failing, streams included.
+  def opening({:call, _from}, _request, _data) do
     {:keep_state_and_data, :postpone}
   end
 
@@ -204,7 +263,7 @@ defmodule ExVirt.RPC.Connection do
 
   def negotiating(:state_timeout, :negotiate, _data), do: {:stop, :negotiate_timeout}
 
-  def negotiating({:call, _from}, {:call, _procedure, _args}, _data) do
+  def negotiating({:call, _from}, _request, _data) do
     {:keep_state_and_data, :postpone}
   end
 
@@ -249,8 +308,62 @@ defmodule ExVirt.RPC.Connection do
     end
   end
 
+  def connected({:call, from}, {:open_stream, procedure, args, owner}, data) do
+    with {:ok, number} <- procedure_number(procedure),
+         {:ok, payload} <- encode(procedure, args) do
+      serial = data.serial
+      {:ok, data} = send_call(data, number, payload)
+
+      # Recorded before anything can arrive, since the same process assigns
+      # the serial and sends the call.
+      # The number goes with the route: a stream packet carries it in its
+      # header, the same as the call that opened the stream.
+      data = %{
+        data
+        | pending: Map.put(data.pending, serial, {from, procedure}),
+          streams: Map.put(data.streams, serial, {owner, number})
+      }
+
+      {:keep_state, data, [{{:timeout, {:call, serial}}, data.call_timeout, serial} | idle(data)]}
+    else
+      {:error, reason} -> {:keep_state_and_data, [{:reply, from, {:error, reason}}]}
+    end
+  end
+
+  def connected({:call, from}, {:stream, serial, status, bytes}, data) do
+    reply =
+      case Map.fetch(data.streams, serial) do
+        {:ok, {_owner, number}} -> send_stream_packet(data, serial, number, status, bytes)
+        :error -> {:error, {:unknown_stream, serial}}
+      end
+
+    # The daemon answers a finished or abandoned stream with nothing further,
+    # so the route goes now rather than waiting to be told.
+    streams =
+      if status == :VIR_NET_CONTINUE, do: data.streams, else: Map.delete(data.streams, serial)
+
+    {:keep_state, %{data | streams: streams}, [{:reply, from, reply}]}
+  end
+
+  def connected({:call, from}, :pause_reads, data) do
+    {:keep_state, %{data | reading?: false}, [{:reply, from, :ok}]}
+  end
+
+  def connected({:call, from}, :resume_reads, %__MODULE__{reading?: false} = data) do
+    :ok = :inet.setopts(data.socket, active: :once)
+    {:keep_state, %{data | reading?: true}, [{:reply, from, :ok}]}
+  end
+
+  def connected({:call, from}, :resume_reads, _data) do
+    {:keep_state_and_data, [{:reply, from, :ok}]}
+  end
+
   def connected(:info, {:tcp, socket, bytes}, data) do
-    :ok = :inet.setopts(socket, active: :once)
+    # Only re-armed while nothing has asked for quiet. A stream whose reader
+    # is behind leaves this alone, and the daemon blocks on the socket rather
+    # than filling this process.
+    if data.reading?, do: :ok = :inet.setopts(socket, active: :once)
+
     {data, actions} = drain(%{data | buffer: data.buffer <> bytes}, [])
     {:keep_state, data, actions ++ idle(data)}
   end
@@ -347,11 +460,41 @@ defmodule ExVirt.RPC.Connection do
         {data, []}
 
       {{from, procedure}, pending} ->
-        {%{data | pending: pending},
-         [
-           {:reply, from, reply(message, procedure)},
-           {{:timeout, {:call, message.serial}}, :cancel}
-         ]}
+        {reply, data} = answer(message, procedure, %{data | pending: pending})
+
+        {data, [{:reply, from, reply}, {{:timeout, {:call, message.serial}}, :cancel}]}
+    end
+  end
+
+  # A stream packet answers nobody and carries the serial of the call that
+  # opened it, which is the only thing naming it.
+  defp handle_message(%Message{type: :VIR_NET_STREAM} = message, data) do
+    case Map.fetch(data.streams, message.serial) do
+      {:ok, {owner, _number}} ->
+        payload =
+          if message.status == :VIR_NET_ERROR,
+            do: error(message.payload),
+            else: message.payload
+
+        send(owner, {:stream, message.serial, message.status, payload})
+        {forget_unless_continuing(data, message), []}
+
+      :error ->
+        Logger.warning("dropped a stream packet for serial #{message.serial}")
+        {data, []}
+    end
+  end
+
+  # Sparse transfer is asked for per procedure, so a hole nobody asked for
+  # means this is reading the stream as something it is not.
+  defp handle_message(%Message{type: :VIR_NET_STREAM_HOLE} = message, data) do
+    case Map.fetch(data.streams, message.serial) do
+      {:ok, {owner, _number}} ->
+        send(owner, {:stream, message.serial, :VIR_NET_ERROR, :unexpected_hole})
+        {%{data | streams: Map.delete(data.streams, message.serial)}, []}
+
+      :error ->
+        {data, []}
     end
   end
 
@@ -374,6 +517,40 @@ defmodule ExVirt.RPC.Connection do
       })
 
     :gen_tcp.send(data.socket, frame)
+  end
+
+  # A stream's call answers with the serial the daemon labels its packets
+  # with, rather than with a return value, and a refusal takes the route
+  # back out again.
+  defp answer(%Message{serial: serial, status: :VIR_NET_OK} = message, procedure, data) do
+    if Map.has_key?(data.streams, serial) do
+      {{:ok, serial}, data}
+    else
+      {reply(message, procedure), data}
+    end
+  end
+
+  defp answer(%Message{serial: serial} = message, procedure, data) do
+    {reply(message, procedure), %{data | streams: Map.delete(data.streams, serial)}}
+  end
+
+  defp forget_unless_continuing(data, %Message{status: :VIR_NET_CONTINUE}), do: data
+
+  defp forget_unless_continuing(data, %Message{serial: serial} = _message) do
+    %{data | streams: Map.delete(data.streams, serial)}
+  end
+
+  defp send_stream_packet(data, serial, number, status, bytes) do
+    with {:ok, frame} <-
+           Message.encode(%Message{
+             proc: number,
+             type: :VIR_NET_STREAM,
+             status: status,
+             serial: serial,
+             payload: bytes
+           }) do
+      :gen_tcp.send(data.socket, frame)
+    end
   end
 
   defp send_call(data, number, payload) do
