@@ -8,8 +8,9 @@ defmodule ExVirt.Domain do
   one that stops moves it to `:shutoff`. Nothing polls.
 
   The states are libvirt's, from `ExVirt.Constants.DomainState`: `:running`,
-  `:paused`, `:shutdown`, `:shutoff`, `:crashed`, `:pmsuspended`, and
-  `:opening` while the connection comes up.
+  `:paused`, `:shutdown`, `:shutoff`, `:crashed` and `:pmsuspended`.
+  `start_link/1` returns once the guest exists, so there is no state before
+  the first one the daemon reports.
 
   ## The guest lives as long as the process
 
@@ -32,6 +33,28 @@ defmodule ExVirt.Domain do
   rather than reaching the daemon. A call does not move the state itself: the
   move happens when the daemon reports it, so what `state/1` says is always
   what the daemon last said.
+
+  ## Starting several
+
+  `start_link/1` creates the guest before it returns, so guests a caller
+  starts one after another are created one after another, which is how that
+  code reads.
+
+  It does not make creating them at the same time safe, and a supervisor
+  starting several at once does exactly that. libvirt 12.8.0 answers two
+  domains created at the same moment over separate connections with
+  `Duplicate hash table key`, naming the emulator. The race is in filling the
+  capability cache the first time, so one
+  `ExVirt.RPC.Remote.Connect.GetDomainCapabilities` for that emulator, before
+  any guest, closes the window for as long as the daemon runs:
+
+      Connection.call(connection, Remote.Connect.GetDomainCapabilities, %{
+        emulatorbin: System.find_executable("qemu-system-aarch64"),
+        arch: "aarch64",
+        machine: "virt",
+        virttype: "hvf",
+        flags: 0
+      })
 
   ## When the guest is gone
 
@@ -67,6 +90,9 @@ defmodule ExVirt.Domain do
       `[:start_autodestroy]`, which ties the guest's life to this process.
     * `:name` - a name to register the process under.
     * `:call_timeout` - how long each procedure waits. Defaults to 10000.
+    * `:connection` - further options for `ExVirt.RPC.Connection.start_link/1`,
+      such as `:handshake_timeout`. A daemon that probes emulators as it opens
+      a URI can take longer than that function's default allows.
 
   """
   @spec start_link(keyword()) :: :gen_statem.start_ret()
@@ -149,10 +175,9 @@ defmodule ExVirt.Domain do
   @impl :gen_statem
   def init(opts) do
     {:ok, connection} =
-      Connection.start_link(
-        socket: Keyword.fetch!(opts, :socket),
-        uri: Keyword.fetch!(opts, :uri)
-      )
+      [socket: Keyword.fetch!(opts, :socket), uri: Keyword.fetch!(opts, :uri)]
+      |> Keyword.merge(Keyword.get(opts, :connection, []))
+      |> Connection.start_link()
 
     # Linked, so a connection that crashes takes this with it. Monitored as
     # well, because a connection also stops *normally* when the daemon closes
@@ -167,9 +192,20 @@ defmodule ExVirt.Domain do
       call_timeout: Keyword.get(opts, :call_timeout, 10_000)
     }
 
-    # The work of opening cannot happen in the enter callback, which may not
-    # change state, so it arrives as an event instead.
-    {:ok, :opening, data, {:next_event, :internal, :open}}
+    # All of it here, so this function returns only once the guest exists and
+    # a caller holding the pid holds a running guest. Creating it from the
+    # first state instead would let `start_link/1` return first, which turns
+    # two guests started in a row into two created at once.
+    with {:ok, %{dom: dom}} <- create(data),
+         data = %{data | domain: dom},
+         :ok <- register(data),
+         {:ok, state} <- initial_state(data) do
+      {:ok, state, data}
+    else
+      {:error, reason} ->
+        Connection.close(connection)
+        {:stop, reason}
+    end
   end
 
   @impl :gen_statem
@@ -178,32 +214,6 @@ defmodule ExVirt.Domain do
     if Process.alive?(connection), do: Connection.close(connection)
     :ok
   end
-
-  ## opening
-
-  @doc false
-  def opening(:enter, _old, _data), do: :keep_state_and_data
-
-  def opening(:internal, :open, data) do
-    with {:ok, %{dom: dom}} <- create(data),
-         data = %{data | domain: dom},
-         :ok <- register(data),
-         {:ok, state} <- initial_state(data) do
-      {:next_state, state, data}
-    else
-      {:error, reason} -> {:stop, reason}
-    end
-  end
-
-  # Nothing can be answered before the guest exists, and entering takes no
-  # measurable time, so a caller arriving here only has to wait.
-  def opening({:call, _from}, _request, _data), do: {:keep_state_and_data, [:postpone]}
-
-  def opening(:info, {:DOWN, _ref, :process, pid, reason}, %__MODULE__{connection: pid}) do
-    {:stop, reason}
-  end
-
-  def opening(:info, _message, _data), do: :keep_state_and_data
 
   ## the states a guest reports
 
@@ -271,7 +281,7 @@ defmodule ExVirt.Domain do
     end
   end
 
-  ## opening steps
+  ## starting
 
   defp create(data) do
     Connection.call(

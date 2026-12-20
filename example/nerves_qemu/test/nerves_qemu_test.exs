@@ -1,26 +1,27 @@
 defmodule NervesQemuTest do
   use ExUnit.Case
 
-  alias ExVirt.Constants.DomainCreateFlags
+  alias ExVirt.Domain
   alias ExVirt.Nerves.MAC
-  alias ExVirt.RPC.Connection
-  alias ExVirt.RPC.Remote
 
   @vmnet_socket "/opt/homebrew/var/run/socket_vmnet"
 
   describe "one" do
     setup context do
-      connection = connect()
       disk = create_img(context.tmp_dir)
+      vm = start_domain("exvirt-peer", disk, interface: :user)
 
-      pty = add_domain_and_query_pty(connection, "exvirt-peer", disk, interface: :user)
-
-      %{pty: pty}
+      %{vm: vm}
     end
 
     @tag tmp_dir: true
-    test "peer vm", %{pty: pty} do
-      {:ok, pid} = ExVirt.Nerves.start_peer(pty, wait_boot: 30_000)
+    test "peer vm", %{vm: vm} do
+      # The state comes from a lifecycle event the daemon sent, so this is the
+      # event path working against a real hypervisor rather than the test
+      # driver.
+      assert Domain.state(vm) == :running
+
+      {:ok, pid} = ExVirt.Nerves.start_peer(pty(vm), wait_boot: 30_000)
 
       assert %{} = :peer.call(pid, Nerves.Runtime.KV, :get_all, [])
     end
@@ -32,25 +33,21 @@ defmodule NervesQemuTest do
         raise "socket_vmnet is not running. Start it with `sudo brew services start socket_vmnet`."
       end
 
-      connection = connect()
-
-      ptys =
+      vms =
         for i <- 1..2 do
           disk = create_img(Path.join(context.tmp_dir, "guest#{i}"))
-
-          add_domain_and_query_pty(connection, "exvirt-vmnet-#{i}", disk,
-            interface: :socket_vmnet
-          )
+          start_domain("exvirt-vmnet-#{i}", disk, interface: :socket_vmnet)
         end
 
-      %{ptys: ptys}
+      %{vms: vms}
     end
 
     @tag tmp_dir: true
-    test "guests take dhcp and answer the host", %{ptys: ptys} do
+    test "guests take dhcp and answer the host", %{vms: vms} do
       [one, two] =
-        for pty <- ptys do
-          {:ok, pid} = ExVirt.Nerves.start_peer(pty, wait_boot: 30_000)
+        for vm <- vms do
+          assert Domain.state(vm) == :running
+          {:ok, pid} = ExVirt.Nerves.start_peer(pty(vm), wait_boot: 30_000)
           pid
         end
 
@@ -83,33 +80,27 @@ defmodule NervesQemuTest do
     disk_path
   end
 
-  defp connect do
+  # One process and one connection per guest, which is also what destroys it:
+  # the default flags carry `:start_autodestroy`, so a guest cannot outlive
+  # the test that started it.
+  defp start_domain(name, disk, opts) do
     daemon = ExVirt.fetch_test_daemon!()
 
-    {:ok, connection} =
-      Connection.start_link(
+    {:ok, vm} =
+      Domain.start_link(
         socket: daemon.socket,
         uri: "qemu:///session",
-        handshake_timeout: 10_000
+        xml: domain_xml(name, disk, opts),
+        connection: [handshake_timeout: 10_000]
       )
 
-    connection
+    vm
   end
 
-  defp add_domain_and_query_pty(connection, name, disk, opts) do
-    {:ok, %{dom: dom}} =
-      Connection.call(
-        connection,
-        Remote.Domain.CreateXml,
-        %{
-          xml_desc: domain_xml(name, disk, opts),
-          flags: DomainCreateFlags.bitmask([:start_autodestroy])
-        },
-        10_000
-      )
-
-    {:ok, %{xml: xml}} =
-      Connection.call(connection, Remote.Domain.GetXmlDesc, %{dom: dom, flags: 0}, 10_00)
+  # libvirt allocates the console pty as the guest starts, so it appears in
+  # the live XML rather than in what the domain was created from.
+  defp pty(vm) do
+    {:ok, xml} = Domain.xml(vm)
 
     [_all, pty] = Regex.run(~r{<serial type='pty'>.*?<source path='([^']+)'}s, xml)
     pty
@@ -117,9 +108,11 @@ defmodule NervesQemuTest do
 
   defp domain_xml(name, disk, opts) do
     {interface, net_args} = network(Keyword.fetch!(opts, :interface))
+    accelerator = ExVirt.accelerator("aarch64")
+    emulator = ExVirt.emulator!("aarch64")
 
     """
-    <domain type='#{domain_type()}' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
+    <domain type='#{accelerator}' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
       <name>#{name}</name>
       <memory unit='MiB'>256</memory>
       <vcpu>1</vcpu>
@@ -132,7 +125,7 @@ defmodule NervesQemuTest do
         <gic version='3'/>
       </features>
       <devices>
-        <emulator>#{emulator()}</emulator>
+        <emulator>#{emulator}</emulator>
         <serial type='pty'>
           <target port='0'/>
         </serial>
@@ -183,21 +176,6 @@ defmodule NervesQemuTest do
     :nerves_qemu
     |> Application.fetch_env!(:paths)
     |> Map.fetch!(key)
-  end
-
-  # The guest is aarch64, so a host of another architecture has nothing to
-  # accelerate it with and libvirt runs it under emulation instead.
-  defp domain_type do
-    case {:os.type(), to_string(:erlang.system_info(:system_architecture))} do
-      {{:unix, :darwin}, "aarch64" <> _} -> "hvf"
-      {{:unix, :linux}, "aarch64" <> _} -> "kvm"
-      {_os, _architecture} -> "qemu"
-    end
-  end
-
-  defp emulator do
-    System.find_executable("qemu-system-aarch64") ||
-      raise "qemu-system-aarch64 is not on PATH. Install qemu."
   end
 
   # little_loader only probes the first virtio-mmio slot, and QEMU presents that
